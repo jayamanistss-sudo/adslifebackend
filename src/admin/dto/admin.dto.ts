@@ -29,6 +29,18 @@ export class AdminListQueryDto {
   @ApiPropertyOptional({ enum: ['active', 'banned', ''] })
   @IsOptional() @IsString()
   status?: string;
+
+  @ApiPropertyOptional({ description: 'City filter (partial match)' })
+  @IsOptional() @IsString()
+  city?: string;
+
+  @ApiPropertyOptional({ description: 'ISO date, filters created_at >= dateFrom' })
+  @IsOptional() @IsString()
+  dateFrom?: string;
+
+  @ApiPropertyOptional({ description: 'ISO date, filters created_at < dateTo + 1 day' })
+  @IsOptional() @IsString()
+  dateTo?: string;
 }
 
 export class AdminVendorQueryDto {
@@ -43,6 +55,18 @@ export class AdminVendorQueryDto {
   @ApiPropertyOptional()
   @IsOptional() @IsString()
   plan?: string;
+
+  @ApiPropertyOptional({ description: 'City filter (partial match)' })
+  @IsOptional() @IsString()
+  city?: string;
+
+  @ApiPropertyOptional({ description: 'ISO date, filters created_at >= dateFrom' })
+  @IsOptional() @IsString()
+  dateFrom?: string;
+
+  @ApiPropertyOptional({ description: 'ISO date, filters created_at < dateTo + 1 day' })
+  @IsOptional() @IsString()
+  dateTo?: string;
 
   @ApiPropertyOptional()
   @IsOptional() @Type(() => Number) @IsInt() @Min(1)
@@ -247,6 +271,8 @@ export class SiteSettingsDto {
   // to tune reward amounts without a code deploy.
   @ApiPropertyOptional() @IsOptional() @IsString() referral_reward_referrer?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() referral_reward_referred?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() vendor_referral_pro_days?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() expiring_offer_radius_km?: string;
 
   // SMTP — read live by MailService on every send (with .env fallback), so
   // these can be rotated from the admin panel with no server restart.

@@ -166,9 +166,12 @@ export class VendorController {
       ])
       .where('r.offer_id IN (:...ids)', { ids: idList })
       .andWhere('r.hidden_by_admin = false')
-      // Only genuine written feedback — a bare star rating with no comment
-      // isn't feedback to read/reply to.
-      .andWhere("r.comment IS NOT NULL AND trim(r.comment) != ''")
+      // Previously required a non-empty comment to appear here at all — in
+      // production every single review submitted so far is a bare star
+      // rating with no comment (0 of 12), so that filter made this list
+      // permanently empty in practice. A star-only rating is still real
+      // feedback a vendor should see (they just can't reply to a bare rating
+      // with no text — the reply UI stays available regardless).
       .orderBy('r.created_at', 'DESC')
       .offset(skip).limit(perPage)
       .getRawMany();
@@ -176,7 +179,6 @@ export class VendorController {
       .createQueryBuilder('r')
       .where('r.offer_id IN (:...ids)', { ids: idList })
       .andWhere('r.hidden_by_admin = false')
-      .andWhere("r.comment IS NOT NULL AND trim(r.comment) != ''")
       .getCount();
     const data = reviews.map((r) => ({ ...r, offerTitle: titleMap.get(Number(r.offerId)) ?? '' }));
     return { success: true, data, total };

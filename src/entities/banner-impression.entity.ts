@@ -14,6 +14,11 @@ export class BannerImpression {
   @Column({ type: 'int', nullable: true })
   user_id: number | null;
 
+  // Only populated for anonymous (user_id null) rows — lets that path dedupe
+  // against the real table instead of the in-memory cache alone.
+  @Column({ type: 'varchar', length: 64, nullable: true })
+  ip: string | null;
+
   @CreateDateColumn()
   created_at: Date;
 }

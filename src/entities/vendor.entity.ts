@@ -57,6 +57,12 @@ export class Vendor {
   @Column({ type: 'simple-json', nullable: true })
   hours: Record<string, { open: string; close: string; closed: boolean }> | null;
 
+  // Opt-in: when true, other vendors can add this vendor's offers into their
+  // own group deals as a bundle partner. Default false — a vendor's
+  // offer/branding never appears in someone else's bundle without consent.
+  @Column({ type: 'boolean', default: false })
+  allow_bundle_partner: boolean;
+
   @Column({ type: 'text', nullable: true })
   logo_url: string | null;
 

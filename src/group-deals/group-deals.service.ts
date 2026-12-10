@@ -5,6 +5,7 @@ import { Cron, CronExpression } from '@nestjs/schedule';
 import { DataSource, LessThan, Repository } from 'typeorm';
 import { GroupDeal, GroupDealStatus } from '../entities/group-deal.entity';
 import { GroupDealMember } from '../entities/group-deal-member.entity';
+import { GroupDealOffer } from '../entities/group-deal-offer.entity';
 import { Offer } from '../entities/offer.entity';
 import { Vendor } from '../entities/vendor.entity';
 import { MonitoringService } from '../monitoring/monitoring.service';
@@ -18,6 +19,7 @@ export class GroupDealsService {
   constructor(
     @InjectRepository(GroupDeal) private readonly groupDealRepo: Repository<GroupDeal>,
     @InjectRepository(GroupDealMember) private readonly memberRepo: Repository<GroupDealMember>,
+    @InjectRepository(GroupDealOffer) private readonly dealOfferRepo: Repository<GroupDealOffer>,
     @InjectRepository(Offer) private readonly offerRepo: Repository<Offer>,
     @InjectRepository(Vendor) private readonly vendorRepo: Repository<Vendor>,
     @InjectDataSource() private readonly dataSource: DataSource,
@@ -25,12 +27,14 @@ export class GroupDealsService {
   ) {}
 
   async create(userId: number, userRole: string, dto: CreateGroupDealDto) {
+    let ownVendorId: number | null = null;
     if (userRole === 'admin') {
       const offer = await this.offerRepo.findOne({ where: { id: dto.offer_id }, select: ['id'] });
       if (!offer) throw new NotFoundException('Offer not found');
     } else {
       const vendor = await this.vendorRepo.findOne({ where: { user_id: userId }, select: ['id'] });
       if (!vendor) throw new ForbiddenException('Vendor profile not found');
+      ownVendorId = vendor.id;
       const offer = await this.offerRepo.findOne({ where: { id: dto.offer_id, vendor_id: vendor.id }, select: ['id'] });
       if (!offer) throw new NotFoundException('Offer not found or does not belong to your vendor profile');
     }
@@ -43,6 +47,27 @@ export class GroupDealsService {
       throw new BadRequestException('max_members must be greater than or equal to min_members');
     }
 
+    // Cross-vendor bundling is opt-in only — each target offer's vendor
+    // must have allow_bundle_partner = true, and must be active. Reject
+    // with a clear error naming the offending offer id rather than
+    // silently dropping it from the bundle.
+    const bundleOfferIds = [...new Set(dto.bundle_offer_ids ?? [])].filter((id) => id !== dto.offer_id);
+    if (bundleOfferIds.length) {
+      const candidates = await this.offerRepo
+        .createQueryBuilder('o')
+        .innerJoin(Vendor, 'v', 'v.id = o.vendor_id')
+        .select(['o.id AS id', 'v.allow_bundle_partner AS allow_bundle_partner', 'o.is_active AS is_active'])
+        .where('o.id IN (:...ids)', { ids: bundleOfferIds })
+        .getRawMany();
+      const byId = new Map(candidates.map((c) => [+c.id, c]));
+      for (const id of bundleOfferIds) {
+        const c = byId.get(id);
+        if (!c) throw new NotFoundException(`Bundle offer ${id} not found`);
+        if (!c.is_active) throw new BadRequestException(`Bundle offer ${id} is not active`);
+        if (!c.allow_bundle_partner) throw new BadRequestException(`Bundle offer ${id}'s vendor has not opted in to bundling`);
+      }
+    }
+
     const hours = dto.duration_hours ?? 24;
     const expiresAt = new Date(Date.now() + hours * 60 * 60 * 1000);
     const deal = await this.groupDealRepo.save({
@@ -52,20 +77,134 @@ export class GroupDealsService {
       status: GroupDealStatus.ACTIVE,
       expires_at: expiresAt,
     });
-    return { id: deal.id, offer_id: dto.offer_id, min_members: dto.min_members, expires_in_hours: hours };
+
+    if (bundleOfferIds.length) {
+      await this.dealOfferRepo.save(
+        bundleOfferIds.map((offer_id) => ({ deal_id: deal.id, offer_id, added_by_vendor_id: ownVendorId ?? 0 })),
+      );
+    }
+
+    return { id: deal.id, offer_id: dto.offer_id, min_members: dto.min_members, expires_in_hours: hours, bundle_offer_ids: bundleOfferIds };
+  }
+
+  // Vendor-auth search for offers eligible to be bundled into a deal: other
+  // vendors' active offers where that vendor has opted in.
+  async bundleCandidates(excludeVendorId: number, q: string) {
+    const qb = this.offerRepo
+      .createQueryBuilder('o')
+      .innerJoin(Vendor, 'v', 'v.id = o.vendor_id')
+      .select(['o.id AS id', 'o.title AS title', 'o.image_url AS image_url', 'o.discount_percent AS discount_percent', 'v.business_name AS business_name', 'v.id AS vendor_id'])
+      .where('o.is_active = true')
+      .andWhere("v.status = 'approved'")
+      .andWhere('v.allow_bundle_partner = true')
+      .andWhere('v.id != :excludeVendorId', { excludeVendorId })
+      .orderBy('o.created_at', 'DESC')
+      .limit(30);
+    if (q) qb.andWhere('(o.title ILIKE :q OR v.business_name ILIKE :q)', { q: `%${q}%` });
+    return qb.getRawMany();
+  }
+
+  // getActive()/status() previously returned min_members/current_members/status
+  // while both mobile (group_deals_screen.dart) and web (GroupDeals.tsx,
+  // GroupDealCard.tsx) parsed min_participants/current_participants/
+  // deal_status/progress_percent/remaining/participants_preview/title/
+  // vendor_id/vendor_logo — none of which the backend ever sent, so every
+  // active deal rendered with zeroed/broken fields. This attaches the
+  // fields both frontends actually read, additive alongside the original
+  // names so nothing else reading the raw shape breaks.
+  private attachDealComputedFields<T extends { min_members: string | number; current_members: string | number }>(
+    rows: T[],
+  ): (T & {
+    min_participants: number; current_participants: number;
+    deal_status: string; progress_percent: number; remaining: number;
+  })[] {
+    return rows.map((r) => {
+      const min = +r.min_members || 0;
+      const current = +r.current_members || 0;
+      return {
+        ...r,
+        min_participants: min,
+        current_participants: current,
+        deal_status: current >= min && min > 0 ? 'activated' : 'pending',
+        progress_percent: min > 0 ? Math.min(100, Math.round((current / min) * 100)) : 0,
+        remaining: Math.max(0, min - current),
+      };
+    });
+  }
+
+  // Up to 5 earliest-joined participants per deal, for the avatar-stack
+  // preview both frontends render. One query across all deal ids in the
+  // current page rather than N+1 per-deal queries.
+  private async attachParticipantsPreview<T extends { id: string | number }>(
+    rows: T[],
+  ): Promise<(T & { participants_preview: { id: number; name: string }[] })[]> {
+    if (!rows.length) return rows.map((r) => ({ ...r, participants_preview: [] }));
+    const dealIds = rows.map((r) => +r.id);
+    const members = await this.dataSource
+      .createQueryBuilder()
+      .select(['gdm.deal_id AS deal_id', 'u.id AS id', 'u.name AS name'])
+      .from('group_deal_members', 'gdm')
+      .innerJoin('users', 'u', 'u.id = gdm.user_id')
+      .where('gdm.deal_id IN (:...dealIds)', { dealIds })
+      .orderBy('gdm.joined_at', 'ASC')
+      .getRawMany();
+    const byDeal = new Map<number, { id: number; name: string }[]>();
+    for (const m of members) {
+      const list = byDeal.get(+m.deal_id) ?? [];
+      if (list.length < 5) list.push({ id: +m.id, name: m.name });
+      byDeal.set(+m.deal_id, list);
+    }
+    return rows.map((r) => ({ ...r, participants_preview: byDeal.get(+r.id) ?? [] }));
+  }
+
+  // Additional bundle-partner offers attached to a deal beyond its anchor
+  // offer, via group_deal_offers. Empty for deals with no bundle partners
+  // (the common case) — the deal behaves exactly as a single-offer deal.
+  private async attachBundledOffers<T extends { id: string | number }>(
+    rows: T[],
+  ): Promise<(T & { bundled_offers: { offer_id: number; title: string; image_url: string | null; business_name: string; vendor_id: number }[] })[]> {
+    if (!rows.length) return rows.map((r) => ({ ...r, bundled_offers: [] }));
+    const dealIds = rows.map((r) => +r.id);
+    const bundled = await this.dataSource
+      .createQueryBuilder()
+      .select([
+        'gdo.deal_id AS deal_id', 'o.id AS offer_id', 'o.title AS title',
+        'o.image_url AS image_url', 'v.business_name AS business_name', 'v.id AS vendor_id',
+      ])
+      .from('group_deal_offers', 'gdo')
+      .innerJoin('offers', 'o', 'o.id = gdo.offer_id')
+      .innerJoin('vendors', 'v', 'v.id = o.vendor_id')
+      .where('gdo.deal_id IN (:...dealIds)', { dealIds })
+      .getRawMany();
+    const byDeal = new Map<number, typeof bundled>();
+    for (const b of bundled) {
+      const list = byDeal.get(+b.deal_id) ?? [];
+      list.push(b);
+      byDeal.set(+b.deal_id, list);
+    }
+    return rows.map((r) => ({
+      ...r,
+      bundled_offers: (byDeal.get(+r.id) ?? []).map((b) => ({
+        offer_id: +b.offer_id, title: b.title, image_url: b.image_url,
+        business_name: b.business_name, vendor_id: +b.vendor_id,
+      })),
+    }));
   }
 
   async getActive(_lat: number, _lng: number) {
-    return this.groupDealRepo
+    const rows = await this.groupDealRepo
       .createQueryBuilder('gd')
       .innerJoin(Offer, 'o', 'o.id = gd.offer_id')
       .innerJoin(Vendor, 'v', 'v.id = o.vendor_id')
       .select([
         'gd.*',
+        'o.title AS title',
         'o.title AS offer_title',
+        'o.vendor_id AS vendor_id',
         'o.image_url AS image_url',
         'o.discount_percent AS discount_percent',
         'v.business_name AS business_name',
+        'v.logo_url AS vendor_logo',
         'v.city AS vendor_city',
         '(SELECT COUNT(*) FROM group_deal_members gdm WHERE gdm.deal_id = gd.id) AS current_members',
       ])
@@ -73,6 +212,8 @@ export class GroupDealsService {
       .andWhere('gd.expires_at > NOW()')
       .orderBy('gd.created_at', 'DESC')
       .getRawMany();
+    const withPreview = await this.attachParticipantsPreview(this.attachDealComputedFields(rows));
+    return this.attachBundledOffers(withPreview);
   }
 
   async join(userId: number, dealId: number) {
@@ -111,23 +252,43 @@ export class GroupDealsService {
       return cnt;
     });
 
-    return { joined: true, current_members: currentMembers, min_members: deal.min_members, fulfilled: currentMembers >= deal.min_members };
+    const fulfilled = currentMembers >= deal.min_members;
+    return {
+      joined: true,
+      current_members: currentMembers,
+      min_members: deal.min_members,
+      fulfilled,
+      // Both frontends' join handlers read these two on the response, not
+      // the original field names above.
+      deal_activated: fulfilled,
+      remaining: Math.max(0, deal.min_members - currentMembers),
+    };
   }
 
   async status(dealId: number) {
     const deal = await this.groupDealRepo
       .createQueryBuilder('gd')
       .innerJoin(Offer, 'o', 'o.id = gd.offer_id')
+      .innerJoin(Vendor, 'v', 'v.id = o.vendor_id')
       .select([
         'gd.*',
+        'o.title AS title',
         'o.title AS offer_title',
+        'o.vendor_id AS vendor_id',
+        'o.image_url AS image_url',
         'o.discount_percent AS discount_percent',
+        'v.business_name AS business_name',
+        'v.logo_url AS vendor_logo',
+        'v.city AS vendor_city',
         '(SELECT COUNT(*) FROM group_deal_members gdm WHERE gdm.deal_id = gd.id) AS current_members',
       ])
       .where('gd.id = :id', { id: dealId })
       .getRawOne();
     if (!deal) throw new NotFoundException('Deal not found');
-    return deal;
+    const [withComputed] = this.attachDealComputedFields([deal]);
+    const [withPreview] = await this.attachParticipantsPreview([withComputed]);
+    const [withBundled] = await this.attachBundledOffers([withPreview]);
+    return withBundled;
   }
 
   // No admin-facing list/cancel existed at all — a feature with real

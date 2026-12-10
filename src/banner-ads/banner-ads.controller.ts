@@ -6,6 +6,7 @@ import type { Request } from 'express';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { Roles } from '../common/decorators/roles.decorator';
+import { RequirePermission } from '../common/decorators/require-permission.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Public } from '../common/decorators/public.decorator';
 import { OptionalJwtAuthGuard } from '../common/guards/optional-jwt-auth.guard';
@@ -25,12 +26,6 @@ import { NotificationSettingsService } from '../notification-settings/notificati
 @ApiTags('banner-ads')
 @Controller('banner-ads')
 export class BannerAdsController {
-  // Anonymous view/click dedupe — mirrors OffersService.trackView's
-  // in-memory IP+hour cache (offers.service.ts). Signed-in users dedupe
-  // against the DB instead, same as that same pattern.
-  private static readonly viewCache = new Map<string, number>();
-  private static readonly clickCache = new Map<string, number>();
-
   constructor(
     @InjectRepository(BannerAdRequest) private readonly bannerRepo: Repository<BannerAdRequest>,
     @InjectRepository(Vendor) private readonly vendorRepo: Repository<Vendor>,
@@ -146,19 +141,28 @@ export class BannerAdsController {
       return { success: true };
     }
 
+    // Anonymous: was a plain in-memory Map check-then-insert with no lock —
+    // safe against same-process races (JS runs the check+set synchronously),
+    // but its state is lost on every deploy/restart, and prod data showed
+    // millisecond-apart duplicate rows for the same IP+banner that this
+    // couldn't explain away as genuine repeat visits. Switched to the same
+    // advisory-lock + INSERT ... WHERE NOT EXISTS pattern the signed-in path
+    // already uses, keyed on IP instead of user_id, so it's backed by the
+    // real table rather than memory that resets on every deploy.
     const ip = (req as any).headers['x-forwarded-for']?.split(',')[0]?.trim() ?? (req as any).socket?.remoteAddress ?? 'unknown';
-    const key = `${ip}:${id}`;
-    const now = Date.now();
-    const lastSeen = BannerAdsController.viewCache.get(key) ?? 0;
-    if (now - lastSeen >= 3600000) {
-      BannerAdsController.viewCache.set(key, now);
-      if (BannerAdsController.viewCache.size > 50000) {
-        for (const [k, t] of BannerAdsController.viewCache) {
-          if (now - t >= 3600000) BannerAdsController.viewCache.delete(k);
-        }
-      }
-      await this.impressionRepo.insert({ banner_id: id, user_id: null });
-    }
+    const since = new Date(Date.now() - 3600000);
+    await this.impressionRepo.manager.transaction(async (em) => {
+      await em.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`bi:${ip}:${id}`]);
+      await em.query(
+        `INSERT INTO banner_impressions (banner_id, user_id, ip)
+         SELECT $1::int, NULL, $2::varchar
+         WHERE NOT EXISTS (
+           SELECT 1 FROM banner_impressions
+           WHERE ip = $2::varchar AND user_id IS NULL AND banner_id = $1::int AND created_at >= $3
+         )`,
+        [id, ip, since],
+      );
+    });
     return { success: true };
   }
 
@@ -184,19 +188,22 @@ export class BannerAdsController {
       return { success: true };
     }
 
+    // Anonymous: same DB-backed advisory-lock dedupe as trackView above,
+    // replacing the old in-memory-only check (see its comment for why).
     const ip = (req as any).headers['x-forwarded-for']?.split(',')[0]?.trim() ?? (req as any).socket?.remoteAddress ?? 'unknown';
-    const key = `${ip}:${id}`;
-    const now = Date.now();
-    const lastSeen = BannerAdsController.clickCache.get(key) ?? 0;
-    if (now - lastSeen >= 3600000) {
-      BannerAdsController.clickCache.set(key, now);
-      if (BannerAdsController.clickCache.size > 50000) {
-        for (const [k, t] of BannerAdsController.clickCache) {
-          if (now - t >= 3600000) BannerAdsController.clickCache.delete(k);
-        }
-      }
-      await this.clickRepo.insert({ banner_id: id, user_id: null });
-    }
+    const since = new Date(Date.now() - 3600000);
+    await this.clickRepo.manager.transaction(async (em) => {
+      await em.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`bc:${ip}:${id}`]);
+      await em.query(
+        `INSERT INTO banner_clicks (banner_id, user_id, ip)
+         SELECT $1::int, NULL, $2::varchar
+         WHERE NOT EXISTS (
+           SELECT 1 FROM banner_clicks
+           WHERE ip = $2::varchar AND user_id IS NULL AND banner_id = $1::int AND created_at >= $3
+         )`,
+        [id, ip, since],
+      );
+    });
     return { success: true };
   }
 
@@ -245,6 +252,7 @@ export class BannerAdsController {
   @UseGuards(JwtAuthGuard, RolesGuard)
   @ApiBearerAuth()
   @Roles('admin')
+  @RequirePermission('banner_ads', 'view')
   @Get('admin')
   async listAdmin() {
     const requests = await this.bannerRepo.find({ order: { created_at: 'DESC' } });
@@ -291,6 +299,7 @@ export class BannerAdsController {
   @UseGuards(JwtAuthGuard, RolesGuard)
   @ApiBearerAuth()
   @Roles('admin')
+  @RequirePermission('banner_ads', 'approve')
   @Post(':id/review')
   async review(@Param('id', ParseIntPipe) id: number, @Body() dto: ReviewBannerAdDto) {
     const banner = await this.bannerRepo.findOne({ where: { id } });

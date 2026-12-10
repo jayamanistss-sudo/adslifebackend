@@ -6,6 +6,7 @@ import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { OptionalJwtAuthGuard } from '../common/guards/optional-jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { Roles } from '../common/decorators/roles.decorator';
+import { RequirePermission } from '../common/decorators/require-permission.decorator';
 import { Public } from '../common/decorators/public.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Category } from '../entities/category.entity';
@@ -73,6 +74,7 @@ export class CategoriesController {
   @UseGuards(JwtAuthGuard, RolesGuard)
   @ApiBearerAuth()
   @Roles('admin')
+  @RequirePermission('categories', 'add')
   @Post()
   async create(@Body() dto: CreateCategoryDto) {
     const category = await this.categoryRepo.save({
@@ -90,6 +92,7 @@ export class CategoriesController {
   @UseGuards(JwtAuthGuard, RolesGuard)
   @ApiBearerAuth()
   @Roles('admin')
+  @RequirePermission('categories', 'import')
   @Post('seed')
   async seed() {
     const existing = await this.categoryRepo.count();
@@ -106,6 +109,7 @@ export class CategoriesController {
   @UseGuards(JwtAuthGuard, RolesGuard)
   @ApiBearerAuth()
   @Roles('admin')
+  @RequirePermission('categories', 'view')
   @Get(':id/usage')
   async usage(@Param('id', ParseIntPipe) id: number) {
     const offer_count = await this.offerRepo.count({ where: { category_id: id, is_active: true } });
@@ -115,6 +119,7 @@ export class CategoriesController {
   @UseGuards(JwtAuthGuard, RolesGuard)
   @ApiBearerAuth()
   @Roles('admin')
+  @RequirePermission('categories', 'edit')
   @Put(':id')
   async update(@Param('id', ParseIntPipe) id: number, @Body() dto: UpdateCategoryDto) {
     const existing = await this.categoryRepo.findOne({ where: { id } });
@@ -142,6 +147,7 @@ export class CategoriesController {
   @UseGuards(JwtAuthGuard, RolesGuard)
   @ApiBearerAuth()
   @Roles('admin')
+  @RequirePermission('categories', 'delete')
   @Delete(':id')
   async remove(@Param('id', ParseIntPipe) id: number, @Body('reassign_to') reassignTo?: number) {
     const category = await this.categoryRepo.findOne({ where: { id } });

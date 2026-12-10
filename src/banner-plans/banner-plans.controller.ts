@@ -9,6 +9,7 @@ import { IsString, IsNotEmpty, IsNumber, IsOptional, MaxLength, Min, IsBoolean }
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { Roles } from '../common/decorators/roles.decorator';
+import { RequirePermission } from '../common/decorators/require-permission.decorator';
 import { Public } from '../common/decorators/public.decorator';
 import { BannerPlan } from '../entities/banner-plan.entity';
 
@@ -58,6 +59,7 @@ export class BannerPlansController {
   @UseGuards(JwtAuthGuard, RolesGuard)
   @ApiBearerAuth()
   @Roles('admin')
+  @RequirePermission('banner_ads', 'view')
   @Get('all')
   async listAll() {
     const data = await this.repo.find({ order: { duration_days: 'ASC' } });
@@ -67,6 +69,7 @@ export class BannerPlansController {
   @UseGuards(JwtAuthGuard, RolesGuard)
   @ApiBearerAuth()
   @Roles('admin')
+  @RequirePermission('banner_ads', 'add')
   @Post()
   async create(@Body() dto: CreateBannerPlanDto) {
     const plan = await this.repo.save({
@@ -85,6 +88,7 @@ export class BannerPlansController {
   @UseGuards(JwtAuthGuard, RolesGuard)
   @ApiBearerAuth()
   @Roles('admin')
+  @RequirePermission('banner_ads', 'add')
   @Post('seed')
   async seed() {
     const existing = await this.repo.count();
@@ -96,6 +100,7 @@ export class BannerPlansController {
   @UseGuards(JwtAuthGuard, RolesGuard)
   @ApiBearerAuth()
   @Roles('admin')
+  @RequirePermission('banner_ads', 'edit')
   @Put(':id')
   async update(@Param('id', ParseIntPipe) id: number, @Body() dto: UpdateBannerPlanDto) {
     const patch: Partial<BannerPlan> = {};
@@ -112,6 +117,7 @@ export class BannerPlansController {
   @UseGuards(JwtAuthGuard, RolesGuard)
   @ApiBearerAuth()
   @Roles('admin')
+  @RequirePermission('banner_ads', 'delete')
   @Delete(':id')
   async remove(@Param('id', ParseIntPipe) id: number) {
     await this.repo.delete(id);

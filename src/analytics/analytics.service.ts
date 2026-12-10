@@ -122,7 +122,14 @@ export class AnalyticsService {
       // never reflected reality. Omitted rather than faked; add real
       // instrumentation (e.g. User-Agent on interactions) before reviving it.
       peak_hours: peakHours,
-      top_cities: cityRows,
+      // Postgres' COUNT(*) comes back as bigint, which node-postgres
+      // deserializes as a string (to avoid precision loss past
+      // Number.MAX_SAFE_INTEGER) — every other count field here gets
+      // coerced with `+` before being returned, this one didn't. JS/web
+      // silently tolerates a string in arithmetic so it never surfaced
+      // there, but the mobile app's `count as int?` cast is strict and
+      // threw on the string, crashing the Top Cities card.
+      top_cities: cityRows.map((r) => ({ city: r.city, count: +r.count })),
       engagement_rate: engagementRate,
       total_impressions: imp,
       total_clicks: clk,
@@ -148,8 +155,19 @@ export class AnalyticsService {
         'o.id AS offer_id', 'o.title AS offer_title',
         'u.name AS user_name',
       ])
-      .where('o.vendor_id = :vid AND ui.action = :action', { vid: vendorId, action })
       .orderBy('ui.created_at', 'DESC');
+
+    // offers.clicks (and this drill-down's "click" tile) is fed by two
+    // action types — the first-ever 'redeem' and first-ever 'direction' per
+    // user (see feed.service.ts) — not a literal 'click' action, which
+    // hasn't been written to user_interactions since that change. Querying
+    // action = 'click' here returned only stale pre-migration rows (or none),
+    // so the drill-down list disagreed with the aggregate count shown above it.
+    if (action === 'click') {
+      qb.where('o.vendor_id = :vid AND ui.action IN (:...clickActions)', { vid: vendorId, clickActions: ['redeem', 'direction'] });
+    } else {
+      qb.where('o.vendor_id = :vid AND ui.action = :action', { vid: vendorId, action });
+    }
 
     const [rows, total] = await Promise.all([
       qb.clone().offset(offset).limit(limit).getRawMany(),

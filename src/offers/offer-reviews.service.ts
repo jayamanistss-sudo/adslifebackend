@@ -31,10 +31,11 @@ export class OfferReviewsService {
       ])
       .where('r.offer_id = :offerId', { offerId })
       .andWhere('r.hidden_by_admin = false')
-      // Only genuine written feedback in the feed — a bare star rating with
-      // no comment isn't "customer feedback" to read, it's just a number,
-      // which the aggregate rating below still fully accounts for.
-      .andWhere("r.comment IS NOT NULL AND trim(r.comment) != ''")
+      // Previously required a non-empty comment to appear here at all — in
+      // production every single review submitted so far is a bare star
+      // rating with no comment (0 of 12), so that filter made this list
+      // permanently empty in practice. A star-only rating is still a real
+      // review (this is how Amazon/Play Store/Google reviews all work too).
       .orderBy('r.created_at', 'DESC')
       .offset((page - 1) * perPage)
       .limit(perPage)
@@ -44,7 +45,6 @@ export class OfferReviewsService {
       .createQueryBuilder('r')
       .where('r.offer_id = :offerId', { offerId })
       .andWhere('r.hidden_by_admin = false')
-      .andWhere("r.comment IS NOT NULL AND trim(r.comment) != ''")
       .getCount();
     const { avgRating, reviewCount } = await this.getAggregate(offerId);
     const myReview = userId ? await this.getMine(offerId, userId) : null;

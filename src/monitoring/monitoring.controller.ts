@@ -8,6 +8,7 @@ import { MonitoringService } from './monitoring.service';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { Roles } from '../common/decorators/roles.decorator';
+import { RequirePermission } from '../common/decorators/require-permission.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { MonitoringQueryDto, BlockIpDto, ExportQueryDto } from './dto/monitoring.dto';
 
@@ -15,6 +16,7 @@ import { MonitoringQueryDto, BlockIpDto, ExportQueryDto } from './dto/monitoring
 @ApiBearerAuth()
 @UseGuards(JwtAuthGuard, RolesGuard)
 @Roles('admin')
+@RequirePermission('security_logs', 'view')
 @Controller('admin/monitoring')
 export class MonitoringController {
   constructor(private readonly monitoring: MonitoringService) {}
@@ -75,6 +77,7 @@ export class MonitoringController {
   // ─── Security Event Actions ────────────────────────────────────────────────
 
   @Post('security-events/:id/resolve')
+  @RequirePermission('security_logs', 'edit')
   @HttpCode(HttpStatus.OK)
   async resolveEvent(
     @Param('id', ParseIntPipe) id: number,
@@ -98,6 +101,7 @@ export class MonitoringController {
   }
 
   @Post('block-ip')
+  @RequirePermission('security_logs', 'edit')
   @HttpCode(HttpStatus.OK)
   async blockIp(@CurrentUser() user: any, @Body() dto: BlockIpDto) {
     await this.monitoring.blockIp(
@@ -120,6 +124,7 @@ export class MonitoringController {
   }
 
   @Delete('block-ip/:ip')
+  @RequirePermission('security_logs', 'edit')
   async unblockIp(@CurrentUser() user: any, @Param('ip') ip: string) {
     const removed = await this.monitoring.unblockIp(ip);
     await this.monitoring.logActivity({
@@ -133,6 +138,7 @@ export class MonitoringController {
   // ─── Export CSV ───────────────────────────────────────────────────────────
 
   @Get('export')
+  @RequirePermission('security_logs', 'export')
   async export(@Query() q: ExportQueryDto, @Res() res: Response) {
     const csv = await this.monitoring.exportCsv(q.type ?? 'api_logs', q);
     const filename = `${q.type ?? 'api_logs'}_${new Date().toISOString().slice(0, 10)}.csv`;

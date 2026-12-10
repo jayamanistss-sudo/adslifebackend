@@ -12,6 +12,7 @@ import configuration from './config/configuration';
 import { DatabaseModule } from './database/database.module';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { RolesGuard } from './common/guards/roles.guard';
+import { PermissionGuard } from './common/guards/permission.guard';
 import { HttpExceptionFilter } from './common/filters/http-exception.filter';
 import { MonitoringModule } from './monitoring/monitoring.module';
 import { RequestLoggingMiddleware } from './monitoring/middleware/request-logging.middleware';
@@ -46,6 +47,8 @@ import { InviteModule } from './invite/invite.module';
 import { GatewayModule } from './gateway/gateway.module';
 import { NotificationSettingsModule } from './notification-settings/notification-settings.module';
 import { PlanFeaturesModule } from './plan-features/plan-features.module';
+import { RbacModule } from './rbac/rbac.module';
+import { SitemapModule } from './sitemap/sitemap.module';
 
 @Module({
   imports: [
@@ -59,6 +62,8 @@ import { PlanFeaturesModule } from './plan-features/plan-features.module';
     MonitoringModule,
     NotificationSettingsModule,
     PlanFeaturesModule,
+    RbacModule,
+    SitemapModule,
 
     AuthModule,
     OffersModule,
@@ -93,6 +98,7 @@ import { PlanFeaturesModule } from './plan-features/plan-features.module';
     { provide: APP_FILTER, useClass: HttpExceptionFilter },
     { provide: APP_GUARD, useClass: JwtAuthGuard },
     { provide: APP_GUARD, useClass: RolesGuard },
+    { provide: APP_GUARD, useClass: PermissionGuard },
     { provide: APP_GUARD, useClass: MaintenanceGuard },
     { provide: APP_GUARD, useClass: UserThrottlerGuard },
   ],

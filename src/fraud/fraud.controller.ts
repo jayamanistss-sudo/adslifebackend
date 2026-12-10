@@ -7,6 +7,7 @@ import { FraudConfigService } from '../services/fraud-config.service';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { Roles } from '../common/decorators/roles.decorator';
+import { RequirePermission } from '../common/decorators/require-permission.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { MonitoringService } from '../monitoring/monitoring.service';
 import { FraudFlag } from '../entities/fraud-flag.entity';
@@ -31,18 +32,21 @@ export class FraudController {
   ) {}
 
   @Get('check-vendor/:id')
+  @RequirePermission('fraud', 'view')
   async checkVendor(@Param('id', ParseIntPipe) id: number) {
     const data = await this.fraud.checkVendor(id);
     return { success: true, data };
   }
 
   @Get('check-offer/:id')
+  @RequirePermission('fraud', 'view')
   async checkOffer(@Param('id', ParseIntPipe) id: number) {
     const data = await this.fraud.checkOffer(id);
     return { success: true, data };
   }
 
   @Get('flagged')
+  @RequirePermission('fraud', 'view')
   async flagged(@Query('status') status = '', @Query('type') type = '') {
     // The status/type filter dropdowns in the admin UI were never actually
     // wired to this endpoint — it always hardcoded pending-only, regardless
@@ -62,6 +66,7 @@ export class FraudController {
   }
 
   @Post('review/:id')
+  @RequirePermission('fraud', 'edit')
   async review(@CurrentUser() admin: any, @Param('id', ParseIntPipe) id: number, @Body() dto: FraudReviewDto) {
     const flag = await this.fraudFlagRepo.findOne({ where: { id } });
     if (!flag) throw new NotFoundException('Flag not found');
@@ -100,6 +105,7 @@ export class FraudController {
   // Every rule weight and both score thresholds were hardcoded constants —
   // no admin lever to tune fraud sensitivity without a code deploy.
   @Get('config')
+  @RequirePermission('fraud', 'view')
   async getConfig() {
     const data = await this.fraudConfig.getConfig();
     return { success: true, data };
@@ -107,6 +113,7 @@ export class FraudController {
 
   @Put('config')
   @Roles('super')
+  @RequirePermission('fraud', 'edit')
   async updateConfig(@CurrentUser() admin: any, @Body() patch: Record<string, number>) {
     const data = await this.fraudConfig.setConfig(patch);
     setImmediate(() => this.monitoring.logActivity({
@@ -120,6 +127,7 @@ export class FraudController {
 
   @Put('config/reset')
   @Roles('super')
+  @RequirePermission('fraud', 'edit')
   async resetConfig(@CurrentUser() admin: any) {
     const data = await this.fraudConfig.resetToDefaults();
     setImmediate(() => this.monitoring.logActivity({

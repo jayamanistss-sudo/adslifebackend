@@ -7,6 +7,7 @@ import { GroupDealsService } from './group-deals.service';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { Roles } from '../common/decorators/roles.decorator';
+import { RequirePermission } from '../common/decorators/require-permission.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Public } from '../common/decorators/public.decorator';
 import { CreateGroupDealDto } from './dto/create-group-deal.dto';
@@ -38,6 +39,20 @@ export class GroupDealsController {
     return { success: true, data };
   }
 
+  // Vendor-only offer picker for the create-deal flow's bundle-partner
+  // search — other vendors' offers where that vendor opted in to bundling.
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @ApiBearerAuth()
+  @Roles('vendor', 'admin')
+  @Get('bundle-candidates')
+  async bundleCandidates(
+    @Query('exclude_vendor_id', new DefaultValuePipe(0), ParseIntPipe) excludeVendorId: number,
+    @Query('q') q = '',
+  ) {
+    const data = await this.groupDealsService.bundleCandidates(excludeVendorId, q);
+    return { success: true, data };
+  }
+
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth()
   @Post(':id/join')
@@ -56,6 +71,7 @@ export class GroupDealsController {
   @UseGuards(JwtAuthGuard, RolesGuard)
   @ApiBearerAuth()
   @Roles('admin')
+  @RequirePermission('group_deals', 'view')
   @Get('admin/list')
   async adminList(
     @Query('status') status = '',
@@ -69,6 +85,7 @@ export class GroupDealsController {
   @UseGuards(JwtAuthGuard, RolesGuard)
   @ApiBearerAuth()
   @Roles('admin')
+  @RequirePermission('group_deals', 'delete')
   @Post(':id/cancel')
   async cancel(
     @CurrentUser() admin: any,

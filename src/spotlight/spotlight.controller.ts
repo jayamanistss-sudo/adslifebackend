@@ -5,6 +5,7 @@ import { Repository } from 'typeorm';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { Roles } from '../common/decorators/roles.decorator';
+import { RequirePermission } from '../common/decorators/require-permission.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Public } from '../common/decorators/public.decorator';
 import { SpotlightRequest } from '../entities/spotlight-request.entity';
@@ -150,6 +151,7 @@ export class SpotlightController {
   @UseGuards(JwtAuthGuard, RolesGuard)
   @ApiBearerAuth()
   @Roles('admin')
+  @RequirePermission('spotlight', 'approve')
   @Post(':id/approve')
   async approve(@Param('id', ParseIntPipe) id: number, @Body() dto: ApproveSpotlightDto) {
     const spotlight = await this.spotlightRepo.findOne({ where: { id } });

@@ -73,7 +73,7 @@ export class VendorApplyController {
     // submission itself, it just means no coins get credited this time.
     // applyReferral() already no-ops silently on any of those cases.
     if (dto.referral_code) {
-      await this.referral.applyReferral(user.user_id, dto.referral_code.toUpperCase()).catch(() => {});
+      await this.referral.applyReferral(user.user_id, dto.referral_code.toUpperCase(), true).catch(() => {});
     }
 
     const admins = await this.userRepo.find({ where: { role: UserRole.ADMIN }, select: ['id'] });

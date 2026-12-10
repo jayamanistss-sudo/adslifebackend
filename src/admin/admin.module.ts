@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { AdminController } from './admin.controller';
+import { DangerZoneController } from './danger-zone.controller';
 import { AdminService } from './admin.service';
 import { PushService } from '../services/push.service';
 import { User } from '../entities/user.entity';
@@ -38,7 +39,7 @@ import { CashfreeModule } from '../cashfree/cashfree.module';
     FeedModule,
     CashfreeModule,
   ],
-  controllers: [AdminController],
+  controllers: [AdminController, DangerZoneController],
   providers: [AdminService, PushService],
 })
 export class AdminModule {}

@@ -19,6 +19,12 @@ export class Referral {
   @Column({ type: 'int', nullable: true, default: 50 })
   coins_awarded: number | null;
 
+  // Set instead of coins_awarded when the referrer is a vendor referring
+  // another business (vendor-apply flow) — rewarded with free Pro days
+  // rather than coins.
+  @Column({ type: 'int', nullable: true })
+  pro_days_awarded: number | null;
+
   @CreateDateColumn()
   created_at: Date;
 }

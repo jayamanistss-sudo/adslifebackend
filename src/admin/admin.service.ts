@@ -112,7 +112,10 @@ export class AdminService {
     };
   }
 
-  async getUsers(page = 1, search = '', role = '', status = '', limit = 30) {
+  async getUsers(
+    page = 1, search = '', role = '', status = '', limit = 30,
+    city = '', dateFrom = '', dateTo = '',
+  ) {
     limit = clampLimit(limit, 30);
     const offset = (Math.max(page, 1) - 1) * limit;
     const qb = this.userRepo.createQueryBuilder('u');
@@ -120,6 +123,13 @@ export class AdminService {
     if (role) qb.andWhere('u.role = :role', { role });
     if (status === 'active') qb.andWhere('u.is_active = true');
     else if (status === 'banned') qb.andWhere('u.is_active = false');
+    if (city) qb.andWhere('u.city ILIKE :city', { city: `%${city}%` });
+    if (dateFrom) qb.andWhere('u.created_at >= :dateFrom', { dateFrom: new Date(dateFrom) });
+    if (dateTo) {
+      const end = new Date(dateTo);
+      end.setDate(end.getDate() + 1);
+      qb.andWhere('u.created_at < :dateTo', { dateTo: end });
+    }
 
     const total = await qb.getCount();
     const users = await qb
@@ -131,7 +141,10 @@ export class AdminService {
         // Was hardcoded to a literal 0 — the real, actively-incremented
         // column already existed and just wasn't selected.
         'u.login_count AS login_count', '0 AS follows',
+        'ref_user.name AS referred_by_name',
       ])
+      .leftJoin('referrals', 'r', 'r.referred_id = u.id')
+      .leftJoin(User, 'ref_user', 'ref_user.id = r.referrer_id')
       .orderBy('u.created_at', 'DESC')
       .limit(limit)
       .offset(offset)
@@ -139,7 +152,10 @@ export class AdminService {
     return { users, total };
   }
 
-  async getVendors(search = '', status = '', plan = '', limit = 30, offset = 0) {
+  async getVendors(
+    search = '', status = '', plan = '', limit = 30, offset = 0,
+    city = '', dateFrom = '', dateTo = '',
+  ) {
     limit = clampLimit(limit, 30);
     offset = Math.max(Number(offset) || 0, 0);
     const qb = this.vendorRepo
@@ -148,6 +164,13 @@ export class AdminService {
     if (status) qb.andWhere('v.status = :status', { status });
     if (plan) qb.andWhere('v.subscription_plan = :plan', { plan });
     if (search) qb.andWhere('(v.business_name LIKE :s OR u.email LIKE :s OR v.city LIKE :s)', { s: `%${search}%` });
+    if (city) qb.andWhere('v.city ILIKE :city', { city: `%${city}%` });
+    if (dateFrom) qb.andWhere('v.created_at >= :dateFrom', { dateFrom: new Date(dateFrom) });
+    if (dateTo) {
+      const end = new Date(dateTo);
+      end.setDate(end.getDate() + 1);
+      qb.andWhere('v.created_at < :dateTo', { dateTo: end });
+    }
 
     const total = await qb.getCount();
     const vendors = await qb
@@ -158,10 +181,13 @@ export class AdminService {
         'COALESCE(SUM(o.views), 0) AS total_views',
         'COALESCE(SUM(o.clicks), 0) AS total_clicks',
         'COUNT(DISTINCT vf.user_id) AS total_followers',
+        'ref_user.name AS referred_by_name',
       ])
       .leftJoin(Offer, 'o', 'o.vendor_id = v.id')
       .leftJoin('vendor_followers', 'vf', 'vf.vendor_id = v.id')
-      .groupBy('v.id, u.name, u.email, u.is_active')
+      .leftJoin('referrals', 'r', 'r.referred_id = u.id')
+      .leftJoin(User, 'ref_user', 'ref_user.id = r.referrer_id')
+      .groupBy('v.id, u.name, u.email, u.is_active, ref_user.name')
       .orderBy('v.created_at', 'DESC')
       .limit(limit)
       .offset(offset)

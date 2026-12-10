@@ -12,6 +12,14 @@ export class GoogleAuthDto {
   @IsOptional()
   @IsString()
   app_uri?: string;
+
+  // Only applied when this Google sign-in creates a brand-new account —
+  // same as register()'s dto.ref, just missing from this path until now
+  // (Google sign-up silently dropped any captured referral code).
+  @ApiPropertyOptional({ example: 'ADSGCC6CZM' })
+  @IsOptional()
+  @IsString()
+  ref?: string;
 }
 
 export class BecomeVendorDto {

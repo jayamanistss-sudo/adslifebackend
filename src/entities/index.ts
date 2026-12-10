@@ -17,6 +17,7 @@ export { SupportTicket, TicketStatus } from './support-ticket.entity';
 export { SupportReply } from './support-reply.entity';
 export { GroupDeal, GroupDealStatus } from './group-deal.entity';
 export { GroupDealMember } from './group-deal-member.entity';
+export { GroupDealOffer } from './group-deal-offer.entity';
 export { AbTest, AbTestStatus } from './ab-test.entity';
 export { ActivityLog } from './activity-log.entity';
 export { AuthLog, AuthAction } from './auth-log.entity';
@@ -42,6 +43,10 @@ export { EmailChangeRequest } from './email-change-request.entity';
 export { NotificationSetting } from './notification-setting.entity';
 export { BannerImpression } from './banner-impression.entity';
 export { BannerClick } from './banner-click.entity';
+export { RbacRole } from './rbac-role.entity';
+export { RbacPermission } from './rbac-permission.entity';
+export { RbacRolePermission } from './rbac-role-permission.entity';
+export { RbacEmployeeRole } from './rbac-employee-role.entity';
 
 import { User } from './user.entity';
 import { Vendor } from './vendor.entity';
@@ -62,6 +67,7 @@ import { SupportTicket } from './support-ticket.entity';
 import { SupportReply } from './support-reply.entity';
 import { GroupDeal } from './group-deal.entity';
 import { GroupDealMember } from './group-deal-member.entity';
+import { GroupDealOffer } from './group-deal-offer.entity';
 import { AbTest } from './ab-test.entity';
 import { ActivityLog } from './activity-log.entity';
 import { AuthLog } from './auth-log.entity';
@@ -88,6 +94,10 @@ import { EmailChangeRequest } from './email-change-request.entity';
 import { NotificationSetting } from './notification-setting.entity';
 import { BannerImpression } from './banner-impression.entity';
 import { BannerClick } from './banner-click.entity';
+import { RbacRole } from './rbac-role.entity';
+import { RbacPermission } from './rbac-permission.entity';
+import { RbacRolePermission } from './rbac-role-permission.entity';
+import { RbacEmployeeRole } from './rbac-employee-role.entity';
 
 export const entities = [
   User,
@@ -109,6 +119,7 @@ export const entities = [
   SupportReply,
   GroupDeal,
   GroupDealMember,
+  GroupDealOffer,
   AbTest,
   ActivityLog,
   AuthLog,
@@ -135,4 +146,8 @@ export const entities = [
   NotificationSetting,
   BannerImpression,
   BannerClick,
+  RbacRole,
+  RbacPermission,
+  RbacRolePermission,
+  RbacEmployeeRole,
 ];

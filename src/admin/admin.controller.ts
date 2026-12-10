@@ -12,6 +12,7 @@ import { FeedConfigService } from '../feed/feed-config.service';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { Roles } from '../common/decorators/roles.decorator';
+import { RequirePermission } from '../common/decorators/require-permission.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Public } from '../common/decorators/public.decorator';
 import {
@@ -36,12 +37,14 @@ export class AdminController {
   ) {}
 
   @Get('notification-settings')
+  @RequirePermission('notification_settings', 'view')
   async getNotificationSettings() {
     const data = await this.notificationSettings.getAll();
     return { success: true, data };
   }
 
   @Put('notification-settings/:type')
+  @RequirePermission('notification_settings', 'edit')
   @ApiBody({ schema: { properties: {
     email_enabled: { type: 'boolean' }, push_enabled: { type: 'boolean' }, in_app_enabled: { type: 'boolean' },
   } } })
@@ -55,38 +58,45 @@ export class AdminController {
   }
 
   @Get('stats')
+  @RequirePermission('dashboard', 'view')
   async stats() {
     const data = await this.adminService.getStats();
     return { success: true, data };
   }
 
   @Get('users')
+  @RequirePermission('users', 'view')
   async users(@Query() query: AdminListQueryDto) {
     const limit = query.limit ?? 30;
     const page = query.offset == null ? (query.page ?? 1) : Math.floor(query.offset / limit) + 1;
     const data = await this.adminService.getUsers(
       page, query.search ?? '', query.role ?? '', query.status ?? '', limit,
+      query.city ?? '', query.dateFrom ?? '', query.dateTo ?? '',
     );
     return { success: true, data };
   }
 
   @Get('vendors')
+  @RequirePermission('vendors', 'view')
   async vendors(@Query() query: AdminVendorQueryDto) {
     const limit  = Number(query.limit)  || 30;
     const offset = Number(query.offset) || 0;
     const data = await this.adminService.getVendors(
       query.search ?? '', query.status ?? '', query.plan ?? '', limit, offset,
+      query.city ?? '', query.dateFrom ?? '', query.dateTo ?? '',
     );
     return { success: true, data };
   }
 
   @Get('vendors/:id')
+  @RequirePermission('vendors', 'view')
   async vendorDetail(@Param('id', ParseIntPipe) id: number) {
     const data = await this.adminService.getVendorDetail(id);
     return { success: true, data };
   }
 
   @Put('review-vendor/:id')
+  @RequirePermission('vendor_requests', 'approve')
   async reviewVendor(
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: ReviewVendorDto,
@@ -96,6 +106,7 @@ export class AdminController {
   }
 
   @Get('offers')
+  @RequirePermission('offers', 'view')
   async offers(@Query() query: AdminOffersQueryDto) {
     const limit  = Number(query.limit)  || 30;
     const offset = Number(query.offset) || 0;
@@ -107,6 +118,7 @@ export class AdminController {
 
   @Throttle({ default: { limit: 3, ttl: 60000 } }) // max 3 broadcasts/min
   @Post('broadcast')
+  @RequirePermission('notification_templates', 'add')
   async broadcast(@CurrentUser() user: any, @Body() dto: BroadcastDto) {
     const result = await this.adminService.broadcast(dto.title, dto.body, dto.data ?? {}, user.user_id);
     return { success: true, data: result };
@@ -131,6 +143,7 @@ export class AdminController {
   // plaintext — those are write-only from here on: the UI can see that a
   // secret is configured, never the value itself.
   @Roles('super')
+  @RequirePermission('site_settings', 'view')
   @Get('site-settings/all')
   async getSiteSettingsAll() {
     const data = await this.adminService.getSiteSettings();
@@ -142,12 +155,14 @@ export class AdminController {
   }
 
   @Put('site-settings')
+  @RequirePermission('site_settings', 'edit')
   async updateSiteSettings(@CurrentUser() admin: any, @Body() dto: SiteSettingsDto) {
     const data = await this.adminService.updateSiteSettings(dto, admin.user_id);
     return { success: true, data };
   }
 
   @Get('vendor-requests')
+  @RequirePermission('vendor_requests', 'view')
   async vendorRequests(
     @Query('status') status = '',
     @Query('page') page = '1',
@@ -159,12 +174,14 @@ export class AdminController {
   }
 
   @Get('users/:id')
+  @RequirePermission('users', 'view')
   async userDetail(@Param('id', ParseIntPipe) id: number) {
     const data = await this.adminService.getUserDetail(id);
     return { success: true, data };
   }
 
   @Put('users/:id')
+  @RequirePermission('users', 'edit')
   @ApiBody({ type: AdminUserActionDto })
   async userAction(
     @CurrentUser() admin: any,
@@ -180,6 +197,7 @@ export class AdminController {
   // existing super-admin can grant or revoke it.
   @Put('users/:id/admin-role')
   @Roles('super')
+  @RequirePermission('users', 'assign')
   @ApiBody({ type: UpdateAdminRoleDto })
   async setAdminRole(
     @CurrentUser() admin: any,
@@ -191,12 +209,14 @@ export class AdminController {
   }
 
   @Put('users/:id/force-logout')
+  @RequirePermission('users', 'edit')
   async forceLogout(@CurrentUser() admin: any, @Param('id', ParseIntPipe) id: number) {
     const data = await this.adminService.forceLogout(id, admin.user_id);
     return { success: true, data, message: 'User signed out on all devices' };
   }
 
   @Put('offers/:id')
+  @RequirePermission('offers', 'edit')
   @ApiBody({ type: AdminOfferActionDto })
   async offerAction(
     @CurrentUser() admin: any,
@@ -210,6 +230,7 @@ export class AdminController {
   // Previously admin could only toggle status — not fix a vendor's typo'd
   // title, wrong price, etc. without the vendor's own cooperation.
   @Put('offers/:id/edit')
+  @RequirePermission('offers', 'edit')
   @ApiBody({ type: AdminOfferEditDto })
   async offerEdit(
     @CurrentUser() admin: any,
@@ -223,12 +244,14 @@ export class AdminController {
   // is_featured was a flat boolean with no dedicated management screen at
   // all — just a star icon buried in the all-offers grid.
   @Get('offers/featured')
+  @RequirePermission('featured_offers', 'view')
   async featuredOffers() {
     const data = await this.adminService.getFeaturedOffers();
     return { success: true, data };
   }
 
   @Put('offers/:id/featured')
+  @RequirePermission('featured_offers', 'edit')
   async setFeatured(
     @CurrentUser() admin: any,
     @Param('id', ParseIntPipe) id: number,
@@ -239,12 +262,14 @@ export class AdminController {
   }
 
   @Put('offers/featured/reorder')
+  @RequirePermission('featured_offers', 'edit')
   async reorderFeatured(@Body('ordered_ids') orderedIds: number[]) {
     const data = await this.adminService.reorderFeatured(orderedIds);
     return { success: true, data };
   }
 
   @Put('vendors/bulk-plan')
+  @RequirePermission('vendors', 'edit')
   @ApiBody({ type: BulkVendorPlanDto })
   async bulkVendorPlan(@CurrentUser() admin: any, @Body() dto: BulkVendorPlanDto) {
     const data = await this.adminService.bulkUpdateVendorPlan(dto.vendor_ids, dto.plan, admin.user_id);
@@ -252,6 +277,7 @@ export class AdminController {
   }
 
   @Put('vendors/:id')
+  @RequirePermission('vendors', 'edit')
   @ApiBody({ type: AdminVendorActionDto })
   async vendorAction(
     @CurrentUser() admin: any,
@@ -263,6 +289,7 @@ export class AdminController {
   }
 
   @Post('sync-daily-stats')
+  @RequirePermission('analytics', 'edit')
   @ApiBody({ schema: { properties: { date: { type: 'string', example: '2026-06-05', description: 'YYYY-MM-DD — defaults to yesterday' } } } })
   async syncDailyStats(@Body('date') date?: string) {
     const data = await this.adminService.syncDailyStats(date);
@@ -272,12 +299,14 @@ export class AdminController {
   // No delete/hide path existed for reviews at all before this — the only
   // mutation paths were the reviewer themselves and the vendor's own reply.
   @Get('reviews')
+  @RequirePermission('reviews', 'view')
   async reviews(@Query('page') page = '1', @Query('limit') limit = '30') {
     const data = await this.offerReviews.adminList(Number(page) || 1, Number(limit) || 30);
     return { success: true, data };
   }
 
   @Put('reviews/:id/hide')
+  @RequirePermission('reviews', 'edit')
   async hideReview(@CurrentUser() admin: any, @Param('id', ParseIntPipe) id: number) {
     const data = await this.offerReviews.setHidden(id, true);
     setImmediate(() => this.monitoring.logActivity({
@@ -288,6 +317,7 @@ export class AdminController {
   }
 
   @Put('reviews/:id/unhide')
+  @RequirePermission('reviews', 'edit')
   async unhideReview(@CurrentUser() admin: any, @Param('id', ParseIntPipe) id: number) {
     const data = await this.offerReviews.setHidden(id, false);
     setImmediate(() => this.monitoring.logActivity({
@@ -302,6 +332,7 @@ export class AdminController {
   // every user sees first. Read is available to any admin; changing it is
   // gated to super-admins given the blast radius.
   @Get('feed-config')
+  @RequirePermission('feed_tuning', 'view')
   async getFeedConfig() {
     const data = await this.feedConfig.getWeights();
     return { success: true, data };
@@ -309,6 +340,7 @@ export class AdminController {
 
   @Put('feed-config')
   @Roles('super')
+  @RequirePermission('feed_tuning', 'edit')
   async updateFeedConfig(@CurrentUser() admin: any, @Body() patch: Record<string, number>) {
     const data = await this.feedConfig.setWeights(patch);
     setImmediate(() => this.monitoring.logActivity({
@@ -322,6 +354,7 @@ export class AdminController {
 
   @Put('feed-config/reset')
   @Roles('super')
+  @RequirePermission('feed_tuning', 'edit')
   async resetFeedConfig(@CurrentUser() admin: any) {
     const data = await this.feedConfig.resetToDefaults();
     setImmediate(() => this.monitoring.logActivity({

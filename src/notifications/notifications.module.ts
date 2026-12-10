@@ -11,6 +11,7 @@ import { GeminiTemplateService } from './gemini-template.service';
 import { PushOutboxService } from './push-outbox.service';
 import { InterestNotificationService } from './interest-notification.service';
 import { ExpiryReminderService } from './expiry-reminder.service';
+import { ExpiringOfferGeoAlertService } from './expiring-offer-geo-alert.service';
 import { VendorDigestService } from './vendor-digest.service';
 import { VendorMailDigestService } from './vendor-mail-digest.service';
 import { VendorMonthlyReportService } from './vendor-monthly-report.service';
@@ -41,6 +42,7 @@ import { SiteSetting } from '../entities/site-setting.entity';
     GeminiTemplateService,
     InterestNotificationService,
     ExpiryReminderService,
+    ExpiringOfferGeoAlertService,
     VendorDigestService,
     VendorMailDigestService,
     VendorMonthlyReportService,

@@ -8,6 +8,7 @@ import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { OptionalJwtAuthGuard } from '../common/guards/optional-jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { Roles } from '../common/decorators/roles.decorator';
+import { RequirePermission } from '../common/decorators/require-permission.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Public } from '../common/decorators/public.decorator';
 import { SubscriptionPlan } from '../entities/subscription-plan.entity';
@@ -76,6 +77,7 @@ export class PlansController {
   @UseGuards(JwtAuthGuard, RolesGuard)
   @ApiBearerAuth()
   @Roles('admin')
+  @RequirePermission('subscriptions', 'add')
   @Post()
   async create(@Body() dto: CreatePlanDto) {
     const plan = await this.planRepo.save({
@@ -97,6 +99,7 @@ export class PlansController {
   @UseGuards(JwtAuthGuard, RolesGuard)
   @ApiBearerAuth()
   @Roles('admin')
+  @RequirePermission('subscriptions', 'add')
   @Post('seed')
   async seed() {
     const existing = await this.planRepo.count();
@@ -109,6 +112,7 @@ export class PlansController {
   @UseGuards(JwtAuthGuard, RolesGuard)
   @ApiBearerAuth()
   @Roles('admin')
+  @RequirePermission('subscriptions', 'edit')
   @Put(':id')
   async update(@Param('id', ParseIntPipe) id: number, @Body() dto: UpdatePlanDto) {
     const updateData: Partial<SubscriptionPlan> = {};
@@ -131,6 +135,7 @@ export class PlansController {
   @UseGuards(JwtAuthGuard, RolesGuard)
   @ApiBearerAuth()
   @Roles('admin')
+  @RequirePermission('subscriptions', 'delete')
   @Delete(':id')
   async remove(@Param('id', ParseIntPipe) id: number) {
     const plan = await this.planRepo.findOne({ where: { id } });

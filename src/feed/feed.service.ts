@@ -23,6 +23,35 @@ export class FeedService {
     private readonly planFeatures: PlanFeaturesService,
   ) {}
 
+  // `vendor_hours` comes back as a raw simple-json TEXT column (bypasses
+  // TypeORM's transformer on raw getRawMany() reads, same gotcha as
+  // vendor.service.ts's parseVendorHours). Server runs in Asia/Kolkata
+  // (confirmed via `timedatectl` on the dev/prod box), so plain Date
+  // getters already reflect IST wall-clock — no explicit TZ conversion
+  // needed. Handles overnight spans (close < open, e.g. 18:00-02:00),
+  // unlike the original client-side-only version this was ported from.
+  private static isVendorOpenNow(hoursRaw: unknown): boolean {
+    if (!hoursRaw || typeof hoursRaw !== 'string') return false;
+    let hours: Record<string, { open?: string; close?: string; closed?: boolean }>;
+    try {
+      hours = JSON.parse(hoursRaw);
+    } catch {
+      return false;
+    }
+    const days = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
+    const now = new Date();
+    const today = hours[days[now.getDay()]];
+    if (!today || today.closed || !today.open || !today.close) return false;
+    const [openH, openM] = today.open.split(':').map((s) => parseInt(s, 10) || 0);
+    const [closeH, closeM] = today.close.split(':').map((s) => parseInt(s, 10) || 0);
+    const nowMinutes = now.getHours() * 60 + now.getMinutes();
+    const openMinutes = openH * 60 + openM;
+    const closeMinutes = closeH * 60 + closeM;
+    return closeMinutes < openMinutes
+      ? nowMinutes >= openMinutes || nowMinutes < closeMinutes // overnight span
+      : nowMinutes >= openMinutes && nowMinutes < closeMinutes;
+  }
+
   // Small distinct-slug set per page (at most a handful of plans exist), so
   // this is cheap even though badgeTierForPlan() is technically async.
   private async attachBadgeTiers<T extends { subscription_plan?: string | null }>(rows: T[]): Promise<(T & { vendor_badge_tier: string })[]> {
@@ -98,7 +127,7 @@ export class FeedService {
 
   async personalized(
     userId: number, lat: number, lng: number, page: number, perPage = 20, search = '',
-    category = '', distanceKm = 0, filter = '', sort = '',
+    category = '', distanceKm = 0, filter = '', sort = '', openNow = false,
   ) {
     const limit = clampLimit(perPage, 20, 500);
     const offset = (Math.max(page, 1) - 1) * limit;
@@ -179,6 +208,7 @@ export class FeedService {
       .addSelect('v.phone', 'vendor_phone')
       .addSelect('v.website', 'vendor_website')
       .addSelect('v.subscription_plan', 'subscription_plan')
+      .addSelect('v.hours', 'vendor_hours')
       .addSelect(distExpr !== 'NULL' ? `ROUND(${distExpr}::numeric, 1)` : 'NULL', 'distance')
       .addSelect(`ROUND((${scoreExpr})::numeric, 4)`, 'score')
       .from(Offer, 'o')
@@ -206,8 +236,6 @@ export class FeedService {
     if (searchClause) countQb.andWhere(searchClause.clause, searchClause.params);
     this.applyFeedFilters(countQb, { category, distanceKm, filter, distExpr }, w);
 
-    const { total } = await countQb.getRawOne();
-
     // Explicit sort choice (from the feed's sort dropdown) overrides the
     // default relevance ordering — done server-side so pagination stays
     // correct instead of only sorting whatever page happened to be fetched.
@@ -227,11 +255,27 @@ export class FeedService {
         .addOrderBy('o.created_at', 'DESC');
     }
 
-    const rawOffers = await qb
-      .limit(limit)
-      .offset(offset)
-      .getRawMany();
-    const offers = await this.attachBadgeTiers(rawOffers);
+    let offers: any[];
+    let total: number;
+
+    if (openNow) {
+      // `hours` is simple-json TEXT, not native jsonb — filtering
+      // server-side in SQL is fragile, so over-fetch a buffer, filter in
+      // JS, then slice to the requested page. `total` in this branch is
+      // only exact within the fetched buffer, not the true global count —
+      // an acceptable tradeoff for a "what's open right now" filter, which
+      // is inherently a snapshot anyway.
+      const fetchLimit = Math.min(limit * 3, 300);
+      const rawOffers = await qb.limit(fetchLimit).offset(0).getRawMany();
+      const openOffers = rawOffers.filter((o) => FeedService.isVendorOpenNow(o.vendor_hours));
+      total = openOffers.length;
+      offers = await this.attachBadgeTiers(openOffers.slice(offset, offset + limit));
+    } else {
+      const { total: totalRaw } = await countQb.getRawOne();
+      total = +totalRaw;
+      const rawOffers = await qb.limit(limit).offset(offset).getRawMany();
+      offers = await this.attachBadgeTiers(rawOffers);
+    }
 
     if (userId && search) {
       this.userInteractionRepo
@@ -239,12 +283,12 @@ export class FeedService {
         .catch(() => {});
     }
 
-    return { offers, total: +total };
+    return { offers, total };
   }
 
   async trending(
     city: string, lat: number, lng: number, page: number, perPage = 20, search = '',
-    category = '', distanceKm = 0, filter = '', sort = '',
+    category = '', distanceKm = 0, filter = '', sort = '', openNow = false,
   ) {
     const limit = clampLimit(perPage, 20, 500);
     const offset = (Math.max(page, 1) - 1) * limit;
@@ -271,6 +315,7 @@ export class FeedService {
       .addSelect('v.phone', 'vendor_phone')
       .addSelect('v.website', 'vendor_website')
       .addSelect('v.subscription_plan', 'subscription_plan')
+      .addSelect('v.hours', 'vendor_hours')
       .addSelect(distExpr, 'distance')
       .addSelect(popularityScore, 'popularity')
       .from(Offer, 'o')
@@ -303,12 +348,6 @@ export class FeedService {
     if (searchClause) countQb.andWhere(searchClause.clause, searchClause.params);
     this.applyFeedFilters(countQb, { category, distanceKm, filter, distExpr }, w);
 
-    const countRow = await countQb.getRawOne();
-    // Postgres COUNT(*) comes back as a string via getRawOne() — coerce like
-    // personalized() does, or clients doing arithmetic on `total` (paging,
-    // `total > 0` checks) get string concatenation instead of addition.
-    const total = +(countRow?.total ?? 0);
-
     if (sort === 'discount') {
       qb.orderBy('o.discount_percent', 'DESC', 'NULLS LAST').addOrderBy('o.created_at', 'DESC');
     } else if (sort === 'views') {
@@ -317,13 +356,28 @@ export class FeedService {
       qb.orderBy('popularity', 'DESC').addOrderBy('o.created_at', 'DESC');
     }
 
-    const rawOffers = await qb
-      .limit(limit)
-      .offset(offset)
-      .getRawMany();
-    const offers = await this.attachBadgeTiers(rawOffers);
+    let offers: any[];
+    let total: number;
 
-    return { offers, total: +total };
+    if (openNow) {
+      // Same over-fetch-then-filter tradeoff as personalized() — see the
+      // comment there.
+      const fetchLimit = Math.min(limit * 3, 300);
+      const rawOffers = await qb.limit(fetchLimit).offset(0).getRawMany();
+      const openOffers = rawOffers.filter((o) => FeedService.isVendorOpenNow(o.vendor_hours));
+      total = openOffers.length;
+      offers = await this.attachBadgeTiers(openOffers.slice(offset, offset + limit));
+    } else {
+      const countRow = await countQb.getRawOne();
+      // Postgres COUNT(*) comes back as a string via getRawOne() — coerce like
+      // personalized() does, or clients doing arithmetic on `total` (paging,
+      // `total > 0` checks) get string concatenation instead of addition.
+      total = +(countRow?.total ?? 0);
+      const rawOffers = await qb.limit(limit).offset(offset).getRawMany();
+      offers = await this.attachBadgeTiers(rawOffers);
+    }
+
+    return { offers, total };
   }
 
   async nearby(lat: number, lng: number, radiusKm: number, page: number) {

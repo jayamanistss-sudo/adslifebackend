@@ -1,6 +1,6 @@
 import {
   Controller, Get, Post, Delete, Body, Query, UseGuards, ParseIntPipe,
-  DefaultValuePipe, ParseFloatPipe, BadRequestException, NotFoundException,
+  DefaultValuePipe, ParseFloatPipe, ParseBoolPipe, BadRequestException, NotFoundException,
 } from '@nestjs/common';
 import { ApiTags, ApiBearerAuth } from '@nestjs/swagger';
 import { FeedService } from './feed.service';
@@ -36,10 +36,11 @@ export class FeedController {
     @Query('distance', new DefaultValuePipe(0), ParseFloatPipe) distance: number,
     @Query('filter') filter = '',
     @Query('sort') sort = '',
+    @Query('open_now', new DefaultValuePipe(false), ParseBoolPipe) openNow: boolean,
   ) {
     const userId = user?.user_id ?? 0;
     const { offers, total } = await this.feedService.personalized(
-      userId, lat, lng, page, perPage, q, category, distance, filter, sort);
+      userId, lat, lng, page, perPage, q, category, distance, filter, sort, openNow);
     return { success: true, data: offers, total };
   }
 
@@ -56,9 +57,10 @@ export class FeedController {
     @Query('distance', new DefaultValuePipe(0), ParseFloatPipe) distance: number,
     @Query('filter') filter = '',
     @Query('sort') sort = '',
+    @Query('open_now', new DefaultValuePipe(false), ParseBoolPipe) openNow: boolean,
   ) {
     const { offers, total } = await this.feedService.trending(
-      city, lat, lng, page, perPage, q, category, distance, filter, sort);
+      city, lat, lng, page, perPage, q, category, distance, filter, sort, openNow);
     return { success: true, data: offers, total };
   }
 

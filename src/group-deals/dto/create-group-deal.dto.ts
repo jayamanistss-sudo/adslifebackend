@@ -1,4 +1,4 @@
-import { IsInt, IsOptional, Min, Max } from 'class-validator';
+import { IsInt, IsOptional, Min, Max, IsArray, ArrayMaxSize } from 'class-validator';
 import { Type } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
@@ -33,4 +33,15 @@ export class CreateGroupDealDto {
   @Min(1)
   @Max(24 * 30)
   duration_hours?: number;
+
+  // Other vendors' offers to bundle into this deal — each target vendor
+  // must have opted in via allow_bundle_partner. Capped at 3: this is a
+  // grassroots "two shops on the same street" bundle, not a catalog.
+  @ApiPropertyOptional({ example: [17, 42] })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(3)
+  @Type(() => Number)
+  @IsInt({ each: true })
+  bundle_offer_ids?: number[];
 }

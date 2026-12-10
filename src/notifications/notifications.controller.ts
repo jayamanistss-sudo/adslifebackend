@@ -8,6 +8,7 @@ import { PromoNotificationService } from './promo-notification.service';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { Roles } from '../common/decorators/roles.decorator';
+import { RequirePermission } from '../common/decorators/require-permission.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { MonitoringService } from '../monitoring/monitoring.service';
 import {
@@ -76,6 +77,7 @@ export class NotificationsController {
 
   @UseGuards(RolesGuard)
   @Roles('admin')
+  @RequirePermission('notification_templates', 'add')
   @Post('trigger')
   async trigger(@Body() dto: TriggerNotificationDto) {
     const result = await this.notificationsService.trigger(
@@ -91,6 +93,7 @@ export class NotificationsController {
 
   @UseGuards(RolesGuard)
   @Roles('admin')
+  @RequirePermission('notification_templates', 'view')
   @Get('templates')
   async listTemplates(@Query('type') type?: string) {
     const [data, stats] = await Promise.all([
@@ -102,6 +105,7 @@ export class NotificationsController {
 
   @UseGuards(RolesGuard)
   @Roles('admin')
+  @RequirePermission('notification_templates', 'add')
   @Post('templates')
   async createTemplate(@Body() dto: CreateTemplateDto) {
     const data = await this.templateService.adminCreate(dto);
@@ -110,6 +114,7 @@ export class NotificationsController {
 
   @UseGuards(RolesGuard)
   @Roles('admin')
+  @RequirePermission('notification_templates', 'edit')
   @Put('templates/:id')
   async updateTemplate(
     @Param('id', ParseIntPipe) id: number,
@@ -121,6 +126,7 @@ export class NotificationsController {
 
   @UseGuards(RolesGuard)
   @Roles('admin')
+  @RequirePermission('notification_templates', 'delete')
   @Delete('templates/:id')
   async deleteTemplate(@Param('id', ParseIntPipe) id: number) {
     await this.templateService.adminDelete(id);
@@ -129,6 +135,7 @@ export class NotificationsController {
 
   @UseGuards(RolesGuard)
   @Roles('admin')
+  @RequirePermission('notification_templates', 'add')
   @Post('templates/generate')
   async generateTemplates() {
     await this.geminiService.generateDailyBatch();
@@ -137,6 +144,7 @@ export class NotificationsController {
 
   @UseGuards(RolesGuard)
   @Roles('admin')
+  @RequirePermission('notification_templates', 'add')
   @Post('templates/seed')
   async seedTemplates() {
     const inserted = await this.templateService.seedFromDefaults();
@@ -149,6 +157,7 @@ export class NotificationsController {
 
   @UseGuards(RolesGuard)
   @Roles('admin')
+  @RequirePermission('notification_templates', 'view')
   @Get('schedule')
   async getSchedule() {
     const data = await this.scheduleConfig.getSchedule();
@@ -157,6 +166,7 @@ export class NotificationsController {
 
   @UseGuards(RolesGuard)
   @Roles('super')
+  @RequirePermission('notification_templates', 'edit')
   @Put('schedule')
   async updateSchedule(@CurrentUser() admin: any, @Body() patch: Record<string, string>) {
     const data = await this.scheduleConfig.setSchedule(patch);
@@ -172,6 +182,7 @@ export class NotificationsController {
 
   @UseGuards(RolesGuard)
   @Roles('super')
+  @RequirePermission('notification_templates', 'edit')
   @Put('schedule/reset')
   async resetSchedule(@CurrentUser() admin: any) {
     const data = await this.scheduleConfig.resetToDefaults();

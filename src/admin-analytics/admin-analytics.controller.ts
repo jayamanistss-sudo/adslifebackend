@@ -3,12 +3,14 @@ import { ApiTags, ApiBearerAuth } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { Roles } from '../common/decorators/roles.decorator';
+import { RequirePermission } from '../common/decorators/require-permission.decorator';
 import { AdminAnalyticsService } from './admin-analytics.service';
 
 @ApiTags('admin-analytics')
 @ApiBearerAuth()
 @UseGuards(JwtAuthGuard, RolesGuard)
 @Roles('admin')
+@RequirePermission('analytics', 'view')
 @Controller('admin/analytics')
 export class AdminAnalyticsController {
   constructor(private readonly service: AdminAnalyticsService) {}

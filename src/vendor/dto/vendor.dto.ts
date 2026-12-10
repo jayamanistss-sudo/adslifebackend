@@ -1,6 +1,6 @@
 import {
   IsString, IsOptional, IsNumber, IsUrl, IsLatitude, IsLongitude,
-  MaxLength, MinLength, Matches, IsObject,
+  MaxLength, MinLength, Matches, IsObject, IsBoolean,
 } from 'class-validator';
 import { Type, Transform } from 'class-transformer';
 import { ApiPropertyOptional } from '@nestjs/swagger';
@@ -79,6 +79,11 @@ export class UpdateVendorProfileDto {
   @IsOptional()
   @IsObject()
   hours?: Record<string, { open: string; close: string; closed: boolean }>;
+
+  @ApiPropertyOptional({ example: false, description: 'Allow other vendors to bundle this vendor\'s offers into their group deals' })
+  @IsOptional()
+  @IsBoolean()
+  allow_bundle_partner?: boolean;
 }
 
 export class VendorDashboardQueryDto {

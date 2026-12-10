@@ -53,7 +53,12 @@ export class AuthService {
   async login(dto: LoginDto, ctx?: { ip: string; ua: string; requestId?: string }) {
     const user = await this.userRepo.findOne({
       where: { email: dto.email.trim(), is_active: true },
-      select: ['id', 'name', 'email', 'password_hash', 'role', 'city', 'lat', 'lng', 'avatar_url'],
+      // Missing 'phone' here meant a user who'd already saved their phone
+      // (via RequirePhoneModal) got asked for it again on every fresh
+      // login — the login response just never carried it, so the frontend
+      // had no way to know it was already on file until a full page reload
+      // re-hydrated via /auth/me (which does select it).
+      select: ['id', 'name', 'email', 'password_hash', 'role', 'admin_role', 'city', 'phone', 'lat', 'lng', 'avatar_url'],
     });
     if (!user?.password_hash) {
       setImmediate(() => this.monitoring.logAuth({
@@ -138,10 +143,10 @@ export class AuthService {
     setImmediate(() => this.mail.sendWelcomeEmail(dto.email.trim(), dto.name.trim()));
 
     const token = this.generateToken(userId, role);
-    return { user: { id: userId, name: dto.name, email: dto.email, role }, token };
+    return { user: { id: userId, name: dto.name, email: dto.email, role, phone: dto.phone?.trim() || null }, token };
   }
 
-  async googleAuth(accessToken: string) {
+  async googleAuth(accessToken: string, ref?: string) {
     const { data: profile } = await axios.get(
       'https://www.googleapis.com/oauth2/v3/userinfo',
       { headers: { Authorization: `Bearer ${accessToken}` } },
@@ -189,12 +194,23 @@ export class AuthService {
         .execute();
 
       setImmediate(() => this.mail.sendWelcomeEmail(profile.email, profile.name || profile.email));
+
+      // Only for a genuinely new account — same guard register() gets for
+      // free by only ever running once per signup; Google sign-in needed
+      // the same isolation since existing users re-authenticate through
+      // this identical branch on every login.
+      await this.referral.ensureCode(userId);
+      if (ref) await this.referral.applyReferral(userId, ref.toUpperCase());
     }
 
     const token = this.generateToken(userId, role);
     const user = await this.userRepo.findOne({
       where: { id: userId },
-      select: ['id', 'name', 'email', 'role', 'avatar_url'],
+      // Same gap as login()'s select — Google sign-ups are the account most
+      // likely to be missing a phone in the first place (OAuth never
+      // supplies one), so this path is the most common trigger for the
+      // "asks again every time" report.
+      select: ['id', 'name', 'email', 'role', 'admin_role', 'city', 'phone', 'lat', 'lng', 'avatar_url'],
     });
     if (!user) throw new NotFoundException('User not found');
     return { user, token };

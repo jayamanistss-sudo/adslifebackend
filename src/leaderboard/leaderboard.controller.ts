@@ -5,6 +5,7 @@ import { Repository } from 'typeorm';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { Roles } from '../common/decorators/roles.decorator';
+import { RequirePermission } from '../common/decorators/require-permission.decorator';
 import { Public } from '../common/decorators/public.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Leaderboard } from '../entities/leaderboard.entity';
@@ -128,6 +129,7 @@ export class LeaderboardController {
   @UseGuards(JwtAuthGuard, RolesGuard)
   @ApiBearerAuth()
   @Roles('admin')
+  @RequirePermission('leaderboard', 'edit')
   @Put('admin/:userId/exclude')
   async exclude(@CurrentUser() admin: any, @Param('userId', ParseIntPipe) userId: number) {
     await this.userRepo.update(userId, { excluded_from_leaderboard: true });
@@ -142,6 +144,7 @@ export class LeaderboardController {
   @UseGuards(JwtAuthGuard, RolesGuard)
   @ApiBearerAuth()
   @Roles('admin')
+  @RequirePermission('leaderboard', 'edit')
   @Put('admin/:userId/include')
   async include(@CurrentUser() admin: any, @Param('userId', ParseIntPipe) userId: number) {
     await this.userRepo.update(userId, { excluded_from_leaderboard: false });
@@ -159,6 +162,7 @@ export class LeaderboardController {
   @UseGuards(JwtAuthGuard, RolesGuard)
   @ApiBearerAuth()
   @Roles('admin')
+  @RequirePermission('leaderboard', 'view')
   async getConfig() {
     const data = await this.leaderboardConfig.getWeights();
     return { success: true, data };
@@ -168,6 +172,7 @@ export class LeaderboardController {
   @UseGuards(JwtAuthGuard, RolesGuard)
   @ApiBearerAuth()
   @Roles('super')
+  @RequirePermission('leaderboard', 'edit')
   async updateConfig(@CurrentUser() admin: any, @Body() patch: Record<string, number>) {
     const data = await this.leaderboardConfig.setWeights(patch);
     setImmediate(() => this.monitoring.logActivity({
@@ -183,6 +188,7 @@ export class LeaderboardController {
   @UseGuards(JwtAuthGuard, RolesGuard)
   @ApiBearerAuth()
   @Roles('super')
+  @RequirePermission('leaderboard', 'edit')
   async resetConfig(@CurrentUser() admin: any) {
     const data = await this.leaderboardConfig.resetToDefaults();
     setImmediate(() => this.monitoring.logActivity({

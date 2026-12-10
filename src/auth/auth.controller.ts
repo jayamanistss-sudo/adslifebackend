@@ -64,7 +64,7 @@ export class AuthController {
   @Post('google')
   @HttpCode(HttpStatus.OK)
   async googleAuth(@Body() dto: GoogleAuthDto, @Res({ passthrough: true }) res: Response) {
-    const data = await this.authService.googleAuth(dto.access_token);
+    const data = await this.authService.googleAuth(dto.access_token, dto.ref);
     setAuthCookie(res, data.token);
     return { success: true, data, message: 'Google auth successful' };
   }

@@ -1,6 +1,8 @@
 import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { InjectDataSource } from '@nestjs/typeorm';
+import { ConfigService } from '@nestjs/config';
+import axios from 'axios';
 import { DataSource, Repository } from 'typeorm';
 import { Vendor } from '../entities/vendor.entity';
 import { VendorFollower } from '../entities/vendor-follower.entity';
@@ -43,6 +45,7 @@ export class VendorService {
     @InjectDataSource() private readonly dataSource: DataSource,
     private readonly planFeatures: PlanFeaturesService,
     private readonly push: PushService,
+    private readonly config: ConfigService,
   ) {}
 
   async dashboard(userId: number) {
@@ -64,8 +67,10 @@ export class VendorService {
     const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
     const sixtyDaysAgo  = new Date(Date.now() - 60 * 24 * 60 * 60 * 1000);
     const fourteenDaysAgo = new Date(Date.now() - 14 * 24 * 60 * 60 * 1000);
+    const startOfThisMonth = new Date(); startOfThisMonth.setDate(1); startOfThisMonth.setHours(0, 0, 0, 0);
+    const startOfLastMonth = new Date(startOfThisMonth); startOfLastMonth.setMonth(startOfLastMonth.getMonth() - 1);
 
-    const [offerSummary, recentOffers, cur, prev, hourRows, dailyTrend, reviewSummary] = await Promise.all([
+    const [offerSummary, recentOffers, cur, prev, hourRows, dailyTrend, reviewSummary, revenueThisMonth, revenueLastMonth, repeatStats, topRepeatCustomers] = await Promise.all([
       this.offerRepo.createQueryBuilder('o')
         .select([
           'COUNT(*) AS total_offers',
@@ -135,6 +140,66 @@ export class VendorService {
         .select(['COUNT(*) AS total_reviews', 'COALESCE(AVG(r.rating),0) AS avg_rating'])
         .where('o.vendor_id = :vendorId', { vendorId })
         .getRawOne(),
+
+      // Redemption-value attribution — the number that answers "what did I
+      // actually make from AdsLife", not just views/clicks. Uses the offer's
+      // own price at query time (offer_price, falling back to original_price
+      // for offers with no discount price set) against confirmed-verified
+      // redemptions only — a scanned code, not just a generated one.
+      this.dataSource.createQueryBuilder()
+        .select([
+          'COUNT(*) AS redemptions',
+          'COALESCE(SUM(COALESCE(o.offer_price, o.original_price, 0)), 0) AS revenue',
+        ])
+        .from('redemption_codes', 'rc')
+        .innerJoin('offers', 'o', 'o.id = rc.offer_id')
+        .where('o.vendor_id = :vendorId', { vendorId })
+        .andWhere("rc.status = 'verified'")
+        .andWhere('rc.verified_at >= :since', { since: startOfThisMonth })
+        .getRawOne(),
+
+      this.dataSource.createQueryBuilder()
+        .select([
+          'COUNT(*) AS redemptions',
+          'COALESCE(SUM(COALESCE(o.offer_price, o.original_price, 0)), 0) AS revenue',
+        ])
+        .from('redemption_codes', 'rc')
+        .innerJoin('offers', 'o', 'o.id = rc.offer_id')
+        .where('o.vendor_id = :vendorId', { vendorId })
+        .andWhere("rc.status = 'verified'")
+        .andWhere('rc.verified_at >= :from AND rc.verified_at < :to', { from: startOfLastMonth, to: startOfThisMonth })
+        .getRawOne(),
+
+      // Repeat-customer recognition — lifetime signal (not month-scoped),
+      // counted off verified redemptions only, same status semantics as the
+      // revenue queries above.
+      this.dataSource.createQueryBuilder()
+        .select([
+          'COUNT(*) AS unique_customers',
+          'COUNT(*) FILTER (WHERE visits.visit_count > 1) AS repeat_customers',
+        ])
+        .from((qb) => qb
+          .select('rc.user_id', 'user_id')
+          .addSelect('COUNT(*)', 'visit_count')
+          .from('redemption_codes', 'rc')
+          .innerJoin('offers', 'o', 'o.id = rc.offer_id')
+          .where('o.vendor_id = :vendorId', { vendorId })
+          .andWhere("rc.status = 'verified'")
+          .groupBy('rc.user_id'), 'visits')
+        .getRawOne(),
+
+      this.dataSource.createQueryBuilder()
+        .select(['u.name AS name', 'COUNT(*) AS visits'])
+        .from('redemption_codes', 'rc')
+        .innerJoin('offers', 'o', 'o.id = rc.offer_id')
+        .innerJoin('users', 'u', 'u.id = rc.user_id')
+        .where('o.vendor_id = :vendorId', { vendorId })
+        .andWhere("rc.status = 'verified'")
+        .groupBy('rc.user_id, u.name')
+        .having('COUNT(*) > 1')
+        .orderBy('COUNT(*)', 'DESC')
+        .limit(5)
+        .getRawMany(),
     ]);
 
     const peakHours = Array(24).fill(0);
@@ -177,6 +242,7 @@ export class VendorService {
         subscription_plan: vendor.subscription_plan,
         plan_name: vendor.plan_name || vendor.subscription_plan,
         plan_max_offers: +vendor.max_offers || 0,
+        plan_expires_at: vendor.plan_expires_at,
       },
       stats: {
         impressions: curImp,
@@ -188,7 +254,19 @@ export class VendorService {
           engagement_rate: curEng,
           engagement_trend: pctChange(Math.round(curEng), Math.round(prevEng)),
         } : {}),
+        // Not plan-gated on purpose — this is the number that justifies
+        // paying for AdsLife at all, including on Starter. Gating it behind
+        // a paid tier would undercut the point of showing it.
+        revenue_this_month: +(revenueThisMonth as any)?.revenue || 0,
+        redemptions_this_month: +(revenueThisMonth as any)?.redemptions || 0,
+        revenue_trend: pctChange(+(revenueThisMonth as any)?.revenue || 0, +(revenueLastMonth as any)?.revenue || 0),
+        unique_customers: +(repeatStats as any)?.unique_customers || 0,
+        repeat_customers: +(repeatStats as any)?.repeat_customers || 0,
+        repeat_customer_rate: (+(repeatStats as any)?.unique_customers || 0) > 0
+          ? Math.round(((+(repeatStats as any)?.repeat_customers || 0) / (+(repeatStats as any)?.unique_customers || 1)) * 1000) / 10
+          : 0,
       },
+      top_repeat_customers: (topRepeatCustomers as any[]).map((r) => ({ name: r.name, visits: +r.visits })),
       offers: {
         total: +offerSummary?.total_offers || 0, active: +offerSummary?.active_offers || 0,
         inactive: +offerSummary?.inactive_offers || 0, expired: +offerSummary?.expired_offers || 0,
@@ -268,7 +346,7 @@ export class VendorService {
     const vendor = await this.vendorRepo.findOne({ where: { user_id: userId }, select: ['id'] });
     if (!vendor) throw new NotFoundException('Vendor not found');
 
-    const allowed = ['business_name', 'category', 'city', 'address', 'phone', 'website', 'description', 'logo_url', 'lat', 'lng', 'gst_number', 'hours'];
+    const allowed = ['business_name', 'category', 'city', 'address', 'phone', 'website', 'description', 'logo_url', 'lat', 'lng', 'gst_number', 'hours', 'allow_bundle_partner'];
     const updateData: Partial<Vendor> = {};
     for (const key of allowed) {
       if (dto[key] !== undefined) (updateData as any)[key] = dto[key];
@@ -444,17 +522,17 @@ export class VendorService {
     }
 
     const systemPrompt = `You are a senior marketing strategist and copywriter for Indian local businesses.
-First ANALYSE the business from its website content and the vendor's request, then craft ONE compelling, realistic promotional offer.
+First ANALYSE the business from its website content and the vendor's request, then craft THREE distinct, compelling, realistic promotional offer variations for the SAME business and request — vary the angle (e.g. discount-led, bundle/value-led, urgency-led), the pricing, and the wording so the vendor has real choices, not near-duplicates.
 
 Rules:
 - Prices must be realistic for the specific business and the Indian market (₹). Ensure offer_price = original_price minus discount_percent, rounded to a clean number.
-- The title must be punchy and specific to THIS business (mention the actual product/service), not generic.
-- The description must sell the concrete value and include a light call-to-action.
-- Pick the single best-fitting category from the allowed list.
+- Each title must be punchy and specific to THIS business (mention the actual product/service), not generic.
+- Each description must sell the concrete value and include a light call-to-action.
+- Pick the single best-fitting category from the allowed list for each variation.
 - image_prompt: write a rich, photographic prompt for a professional promotional banner — describe the subject, setting, lighting, colours, composition and mood. Aim for an ad-agency-quality visual. Do NOT include any text, letters, or logos in the image description.
 
-Respond ONLY with a valid JSON object — no markdown, no explanation, no code fences — with exactly these fields:
-{
+Respond ONLY with a valid JSON array of exactly 3 objects — no markdown, no explanation, no code fences — each with exactly these fields:
+[{
   "title": "short catchy offer title (max 80 chars)",
   "description": "compelling 2-3 sentence description of the offer",
   "category": "one of: it-services, web-and-apps, software, food-and-dining, fashion, electronics, beauty, travel, entertainment, grocery, health, sports, general, networking, hardware, cybersecurity, cloud, gaming",
@@ -463,7 +541,7 @@ Respond ONLY with a valid JSON object — no markdown, no explanation, no code f
   "offer_price": number in INR,
   "coupon_code": "SHORT_CODE (max 12 chars, uppercase, no spaces)",
   "image_prompt": "detailed photographic prompt, no text in image"
-}`;
+}]`;
 
     const userMessage = `Business: ${vendor.business_name || 'Local Business'}
 City: ${vendor.city || 'India'}
@@ -472,40 +550,35 @@ Vendor request: ${prompt}
 
 Generate a compelling offer JSON.`;
 
-    // Call Pollinations.ai text API (free, no key required)
-    const pollinationsRes = await fetch('https://text.pollinations.ai/', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        messages: [
-          { role: 'system', content: systemPrompt },
-          { role: 'user', content: userMessage },
-        ],
-        // 'openai-large' (GPT-4o class) reasons far better about the business
-        // and produces realistic pricing vs the small default model.
-        // 'openai-fast' (GPT-OSS 20B reasoning) is the current free anonymous
-        // model; the previous 'openai-large' was removed from the legacy API
-        // and started returning 404 (which surfaced as a 400 to the vendor).
-        model: 'openai-fast',
-        temperature: 0.7,
-        jsonMode: true,
-      }),
-      // reasoning model can take ~20s; allow generous headroom
-      signal: AbortSignal.timeout(45000),
-    });
-
-    if (!pollinationsRes.ok) {
-      throw new BadRequestException('AI service unavailable, please try again');
+    // Pollinations' free anonymous text API (text.pollinations.ai) — previously
+    // used here — started returning 402 "API key budget too low" as they
+    // deprecate anonymous access in favour of a paid tier (enter.pollinations.ai).
+    // Their image API is unaffected and still used below; only the copywriting
+    // step moved to Gemini, reusing the same key/model already wired up for
+    // notification-template generation (gemini-template.service.ts).
+    const apiKey = this.config.get<string>('gemini.apiKey');
+    if (!apiKey) {
+      throw new BadRequestException('AI service is not configured, please try again later');
     }
 
-    const rawText = await pollinationsRes.text();
-    let offerData: any;
+    let rawList: any[];
     try {
-      // Strip markdown fences if present
-      const clean = rawText.replace(/```json?\n?/gi, '').replace(/```/g, '').trim();
-      offerData = JSON.parse(clean);
+      const geminiRes = await axios.post(
+        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent?key=${apiKey}`,
+        {
+          contents: [{ parts: [{ text: `${systemPrompt}\n\n${userMessage}` }] }],
+          generationConfig: { temperature: 0.8, responseMimeType: 'application/json' },
+        },
+        { timeout: 45000 },
+      );
+      const text = geminiRes.data?.candidates?.[0]?.content?.parts?.[0]?.text;
+      if (!text) throw new Error('empty response');
+      const parsed = JSON.parse(text);
+      // The model is instructed to return an array of 3, but fall back to
+      // wrapping a single object so a schema slip doesn't hard-fail the request.
+      rawList = Array.isArray(parsed) ? parsed : [parsed];
     } catch {
-      throw new BadRequestException('AI returned invalid response, please try again');
+      throw new BadRequestException('AI service unavailable, please try again');
     }
 
     // The model doesn't always return a clean category slug — normalise it
@@ -516,29 +589,36 @@ Generate a compelling offer JSON.`;
       'electronics', 'beauty', 'travel', 'entertainment', 'grocery', 'health',
       'sports', 'general', 'networking', 'hardware', 'cybersecurity', 'cloud', 'gaming',
     ];
-    const rawCategory = String(offerData.category ?? '').toLowerCase().trim();
-    const normalizedCategory = allowedCategories.includes(rawCategory)
-      ? rawCategory
-      : allowedCategories.find((c) => rawCategory.includes(c) || c.includes(rawCategory))
-        ?? (vendor.category && allowedCategories.includes(vendor.category) ? vendor.category : 'general');
 
-    // Build a high-quality image URL from the generated image_prompt.
-    // 'flux' is Pollinations' best photoreal model; enhance=true lets it
-    // expand the prompt; 1024x768 (4:3) matches the offer-card crop.
-    const basePrompt = offerData.image_prompt || `${offerData.title} promotional offer advertisement`;
-    const styledPrompt = `${basePrompt}, professional advertising photography, high detail, studio lighting, vibrant, 4k, no text`;
-    const imageUrl = `https://image.pollinations.ai/prompt/${encodeURIComponent(styledPrompt)}?width=1024&height=768&model=flux&enhance=true&nologo=true&seed=${Date.now() % 100000}`;
+    const suggestions = rawList.slice(0, 3).map((offerData, i) => {
+      const rawCategory = String(offerData?.category ?? '').toLowerCase().trim();
+      const normalizedCategory = allowedCategories.includes(rawCategory)
+        ? rawCategory
+        : allowedCategories.find((c) => rawCategory.includes(c) || c.includes(rawCategory))
+          ?? (vendor.category && allowedCategories.includes(vendor.category) ? vendor.category : 'general');
 
-    return {
-      title:            offerData.title            ?? '',
-      description:      offerData.description      ?? '',
-      category:         normalizedCategory,
-      discount_percent: offerData.discount_percent ?? 20,
-      original_price:   offerData.original_price   ?? '',
-      offer_price:      offerData.offer_price       ?? '',
-      coupon_code:      offerData.coupon_code       ?? '',
-      image_url:        imageUrl,
-    };
+      // Build a high-quality image URL from the generated image_prompt.
+      // 'flux' is Pollinations' best photoreal model; enhance=true lets it
+      // expand the prompt; 1024x768 (4:3) matches the offer-card crop. Each
+      // suggestion gets its own seed offset so 3 variations in the same
+      // request don't collide on an identical Date.now() seed.
+      const basePrompt = offerData?.image_prompt || `${offerData?.title} promotional offer advertisement`;
+      const styledPrompt = `${basePrompt}, professional advertising photography, high detail, studio lighting, vibrant, 4k, no text`;
+      const imageUrl = `https://image.pollinations.ai/prompt/${encodeURIComponent(styledPrompt)}?width=1024&height=768&model=flux&enhance=true&nologo=true&seed=${(Date.now() + i * 104729) % 100000}`;
+
+      return {
+        title:            offerData?.title            ?? '',
+        description:      offerData?.description      ?? '',
+        category:         normalizedCategory,
+        discount_percent: offerData?.discount_percent ?? 20,
+        original_price:   offerData?.original_price   ?? '',
+        offer_price:      offerData?.offer_price       ?? '',
+        coupon_code:      offerData?.coupon_code       ?? '',
+        image_url:        imageUrl,
+      };
+    });
+
+    return { suggestions };
   }
 
   async budgetSuggest(userId: number) {
