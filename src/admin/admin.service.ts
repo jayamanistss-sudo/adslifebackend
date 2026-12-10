@@ -758,7 +758,11 @@ export class AdminService {
 
       // This later-stage suspend/reject path never notified the vendor at
       // all — they'd only discover it when their offers stopped showing.
-      const user = await this.userRepo.findOne({ where: { id: vendor.user_id }, select: ['id', 'name', 'email'] });
+      // Unclaimed listings have no owner to notify. (A null id in findOne's
+      // where is dropped by TypeORM 0.3 and would match the FIRST user.)
+      const user = vendor.user_id
+        ? await this.userRepo.findOne({ where: { id: vendor.user_id }, select: ['id', 'name', 'email'] })
+        : null;
       const notifType = action === 'suspend' ? 'vendor_suspended' : 'vendor_rejected';
       const title = action === 'suspend' ? 'Vendor Account Suspended' : 'Vendor Account Update';
       const body = extra.note || (action === 'suspend'

@@ -47,6 +47,8 @@ export { RbacRole } from './rbac-role.entity';
 export { RbacPermission } from './rbac-permission.entity';
 export { RbacRolePermission } from './rbac-role-permission.entity';
 export { RbacEmployeeRole } from './rbac-employee-role.entity';
+export { OfferCandidate } from './offer-candidate.entity';
+export { BusinessClaim } from './business-claim.entity';
 
 import { User } from './user.entity';
 import { Vendor } from './vendor.entity';
@@ -98,6 +100,8 @@ import { RbacRole } from './rbac-role.entity';
 import { RbacPermission } from './rbac-permission.entity';
 import { RbacRolePermission } from './rbac-role-permission.entity';
 import { RbacEmployeeRole } from './rbac-employee-role.entity';
+import { OfferCandidate } from './offer-candidate.entity';
+import { BusinessClaim } from './business-claim.entity';
 
 export const entities = [
   User,
@@ -150,4 +154,6 @@ export const entities = [
   RbacPermission,
   RbacRolePermission,
   RbacEmployeeRole,
+  OfferCandidate,
+  BusinessClaim,
 ];

@@ -311,12 +311,17 @@ export class VendorService {
   async getProfile(vendorId: number) {
     const vendor = await this.vendorRepo
       .createQueryBuilder('v')
-      .innerJoin(User, 'u', 'u.id = v.user_id')
+      // LEFT join: unclaimed listings (user_id NULL) have a public page too.
+      .leftJoin(User, 'u', 'u.id = v.user_id')
       .select(['v.*', 'u.name AS name', 'u.avatar_url AS user_avatar'])
       .where('v.id = :vendorId', { vendorId })
       .getRawOne();
     if (!vendor) throw new NotFoundException('Vendor not found');
     vendor.hours = parseVendorHours(vendor.hours);
+    // Crawler bookkeeping is admin-only; never expose it on the public page.
+    delete vendor.discovery_enabled;
+    delete vendor.discovery_last_run_at;
+    delete vendor.discovery_last_status;
 
     // Public vendor page needs the full picture in one call
     const [followersCount, offers, badgeTier, ratingRow] = await Promise.all([

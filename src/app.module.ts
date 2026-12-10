@@ -49,6 +49,7 @@ import { NotificationSettingsModule } from './notification-settings/notification
 import { PlanFeaturesModule } from './plan-features/plan-features.module';
 import { RbacModule } from './rbac/rbac.module';
 import { SitemapModule } from './sitemap/sitemap.module';
+import { DiscoveryModule } from './discovery/discovery.module';
 
 @Module({
   imports: [
@@ -64,6 +65,7 @@ import { SitemapModule } from './sitemap/sitemap.module';
     PlanFeaturesModule,
     RbacModule,
     SitemapModule,
+    DiscoveryModule,
 
     AuthModule,
     OffersModule,

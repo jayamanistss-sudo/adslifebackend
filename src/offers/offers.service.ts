@@ -193,6 +193,13 @@ export class OffersService {
     }
 
     if (Object.keys(updateData).length === 0) throw new BadRequestException('No fields to update');
+
+    // A claimed shop's owner editing an offer that discovery found on their
+    // website makes it their own: drop the "Found online" marking.
+    if (role !== 'admin' && offer.source === 'web') {
+      updateData.source = 'vendor';
+      updateData.source_url = null;
+    }
     await this.offerRepo.update(offerId, updateData);
     return { updated: true };
   }
@@ -249,6 +256,10 @@ export class OffersService {
         'v.lng AS "vendorLng"',
         'v.category AS "vendorCategory"',
         'v.description AS "vendorDescription"',
+        'v.is_claimed AS "vendorClaimed"',
+        'o.source AS source',
+        'o.source_url AS "sourceUrl"',
+        'o.source_checked_at AS "sourceCheckedAt"',
       ])
       .where('o.id = :id', { id: offerId });
 

@@ -23,8 +23,12 @@ export class Vendor {
   @PrimaryGeneratedColumn()
   id: number;
 
-  @Column({ type: 'int', unique: true })
-  user_id: number;
+  // NULL for an unclaimed listing (created by an admin from public info,
+  // see is_claimed). Every owner-facing path looks vendors up BY user_id, so
+  // a NULL owner can never be matched by a logged-in user; code that goes
+  // the other way (vendor -> owner) must null-check before notifying.
+  @Column({ type: 'int', unique: true, nullable: true })
+  user_id: number | null;
 
   @Column({ type: 'varchar', length: 200 })
   business_name: string;
@@ -83,6 +87,21 @@ export class Vendor {
 
   @Column({ type: 'int', default: 0 })
   total_followers: number;
+
+  // false = an AdsLife-created listing the business hasn't claimed yet. The
+  // UI labels it as such and offers a "Claim this business" flow.
+  @Column({ type: 'boolean', default: true })
+  is_claimed: boolean;
+
+  // Include in the daily offer-discovery crawl of this vendor's website.
+  @Column({ type: 'boolean', default: false })
+  discovery_enabled: boolean;
+
+  @Column({ type: 'timestamp', nullable: true })
+  discovery_last_run_at: Date | null;
+
+  @Column({ type: 'varchar', length: 300, nullable: true })
+  discovery_last_status: string | null;
 
   @CreateDateColumn()
   created_at: Date;

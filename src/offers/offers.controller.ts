@@ -41,9 +41,14 @@ export class OffersController {
   @Post(':id/redemption-code')
   async redemptionCode(@CurrentUser() user: any, @Param('id', ParseIntPipe) offerId: number) {
     const offer = await this.offerRepoDirect.findOne({
-      where: { id: offerId, is_active: true }, select: ['id', 'title'],
+      where: { id: offerId, is_active: true }, select: ['id', 'title', 'source'],
     });
     if (!offer) return { success: false, error: 'Offer not found' };
+    // Found-online offers aren't managed by the shop on AdsLife, so nobody
+    // there could verify a code. The UI links to the shop's own page instead.
+    if (offer.source === 'web') {
+      return { success: false, error: 'This offer was found on the shop\'s website. Check the offer details with the shop directly.' };
+    }
 
     // Reuse an unexpired pending code so repeated opens show the same one —
     // the comment always said "unexpired" but no expiry mechanism existed

@@ -38,7 +38,7 @@ export class VendorDigestService {
       JOIN offers o ON o.vendor_id = v.id
       LEFT JOIN user_interactions ui
         ON ui.offer_id = o.id AND ui.created_at >= NOW() - INTERVAL '7 days'
-      WHERE v.status = 'approved'
+      WHERE v.status = 'approved' AND v.user_id IS NOT NULL
       GROUP BY v.user_id, v.business_name
       HAVING SUM(CASE WHEN ui.action IS NOT NULL THEN 1 ELSE 0 END) > 0
     `);

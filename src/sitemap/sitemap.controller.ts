@@ -34,8 +34,10 @@ export class SitemapController {
   @Header('Content-Type', 'application/xml')
   async sitemap(): Promise<string> {
     const [offers, vendors] = await Promise.all([
-      this.offerRepo.find({ where: { is_active: true }, select: ['id', 'updated_at'] }),
-      this.vendorRepo.find({ where: { status: VendorStatus.APPROVED }, select: ['id', 'updated_at'] }),
+      // Unclaimed listings and web-found offers stay out of the sitemap:
+      // those pages describe businesses that haven't joined AdsLife.
+      this.offerRepo.find({ where: { is_active: true, source: 'vendor' }, select: ['id', 'updated_at'] }),
+      this.vendorRepo.find({ where: { status: VendorStatus.APPROVED, is_claimed: true }, select: ['id', 'updated_at'] }),
     ]);
 
     const urls = [

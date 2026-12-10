@@ -42,7 +42,7 @@ export class BannerAdsController {
 
   private async notifyVendorUser(vendorId: number): Promise<{ id: number; name: string; email: string | null } | null> {
     const vendor = await this.vendorRepo.findOne({ where: { id: vendorId }, select: ['user_id'] });
-    if (!vendor) return null;
+    if (!vendor?.user_id) return null; // unclaimed listing: no owner
     const user = await this.userRepo.findOne({ where: { id: vendor.user_id }, select: ['id', 'name', 'email'] });
     return user ?? null;
   }

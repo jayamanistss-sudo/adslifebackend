@@ -47,6 +47,8 @@ export class ExpiringOfferGeoAlertService {
         FROM offers o
         JOIN vendors v ON v.id = o.vendor_id
         WHERE o.is_active = true
+          -- web-found offers' end dates are our estimate, not the shop's: no pushes
+          AND o.source = 'vendor'
           AND o.valid_until IS NOT NULL
           AND o.valid_until BETWEEN NOW() AND NOW() + INTERVAL '24 hours'
           AND v.lat IS NOT NULL AND v.lng IS NOT NULL

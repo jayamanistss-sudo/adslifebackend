@@ -171,7 +171,7 @@ export class SpotlightController {
     await this.spotlightRepo.update(id, updateData);
 
     const vendor = await this.vendorRepo.findOne({ where: { id: spotlight.vendor_id }, select: ['user_id', 'business_name'] });
-    const user = vendor ? await this.userRepo.findOne({ where: { id: vendor.user_id }, select: ['id', 'name', 'email'] }) : null;
+    const user = vendor?.user_id ? await this.userRepo.findOne({ where: { id: vendor.user_id }, select: ['id', 'name', 'email'] }) : null;
     if (user) {
       if (dto.status === 'approved') {
         await this.push.send(user.id, 'Spotlight Approved!', `Your spotlight request for ${vendor?.business_name ?? 'your business'} was approved.`, { type: 'spotlight_approved', route: '/vendor/offers' });

@@ -97,6 +97,18 @@ export class Offer {
   @Column({ type: 'timestamp', nullable: true })
   valid_until: Date | null;
 
+  // 'vendor' = posted by the business; 'web' = found on the business's own
+  // website by offer discovery and approved by an admin. Web offers are
+  // labelled "Found online" and can't generate redemption codes.
+  @Column({ type: 'varchar', length: 20, default: 'vendor' })
+  source: string;
+
+  @Column({ type: 'text', nullable: true })
+  source_url: string | null;
+
+  @Column({ type: 'timestamp', nullable: true })
+  source_checked_at: Date | null;
+
   @CreateDateColumn()
   created_at: Date;
 

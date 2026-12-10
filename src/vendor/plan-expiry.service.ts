@@ -37,6 +37,7 @@ export class PlanExpiryService {
         subscription_plan: FREE_PLAN_SLUG,
         plan_expires_at: null,
       });
+      if (!vendor.user_id) continue;
       await this.push.send(
         vendor.user_id,
         'Your plan has expired',

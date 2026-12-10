@@ -402,6 +402,7 @@ export class FeedService {
       .addSelect('o.valid_until', 'valid_until')
       .addSelect('o.views', 'views')
       .addSelect('o.vendor_id', 'vendor_id')
+      .addSelect('o.source', 'source')
       .addSelect('v.business_name', 'business_name')
       .addSelect('v.logo_url', 'vendor_logo')
       .addSelect('v.lat', 'vlat')
