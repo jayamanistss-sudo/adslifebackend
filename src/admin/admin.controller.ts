@@ -83,7 +83,7 @@ export class AdminController {
     const offset = Number(query.offset) || 0;
     const data = await this.adminService.getVendors(
       query.search ?? '', query.status ?? '', query.plan ?? '', limit, offset,
-      query.city ?? '', query.dateFrom ?? '', query.dateTo ?? '',
+      query.city ?? '', query.dateFrom ?? '', query.dateTo ?? '', query.ownership ?? '',
     );
     return { success: true, data };
   }

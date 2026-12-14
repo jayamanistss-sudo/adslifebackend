@@ -154,13 +154,16 @@ export class AdminService {
 
   async getVendors(
     search = '', status = '', plan = '', limit = 30, offset = 0,
-    city = '', dateFrom = '', dateTo = '',
+    city = '', dateFrom = '', dateTo = '', ownership = '',
   ) {
     limit = clampLimit(limit, 30);
     offset = Math.max(Number(offset) || 0, 0);
+    // LEFT join: unclaimed shop listings (user_id NULL) are vendors too.
     const qb = this.vendorRepo
       .createQueryBuilder('v')
-      .innerJoin(User, 'u', 'u.id = v.user_id');
+      .leftJoin(User, 'u', 'u.id = v.user_id');
+    if (ownership === 'claimed') qb.andWhere('v.is_claimed = true');
+    else if (ownership === 'unclaimed') qb.andWhere('v.is_claimed = false');
     if (status) qb.andWhere('v.status = :status', { status });
     if (plan) qb.andWhere('v.subscription_plan = :plan', { plan });
     if (search) qb.andWhere('(v.business_name LIKE :s OR u.email LIKE :s OR v.city LIKE :s)', { s: `%${search}%` });
@@ -198,7 +201,7 @@ export class AdminService {
   async getVendorDetail(vendorId: number) {
     const row = await this.vendorRepo
       .createQueryBuilder('v')
-      .innerJoin(User, 'u', 'u.id = v.user_id')
+      .leftJoin(User, 'u', 'u.id = v.user_id')
       .leftJoin(Offer, 'o', 'o.vendor_id = v.id')
       .leftJoin('vendor_followers', 'vf', 'vf.vendor_id = v.id')
       .select([
@@ -225,10 +228,11 @@ export class AdminService {
       take: 20,
     });
 
-    const application = await this.appRepo.findOne({
-      where: { user_id: row.user_id },
-      order: { created_at: 'DESC' },
-    });
+    // No owner = no application. (TypeORM drops a null where-value and
+    // would return the FIRST application in the table.)
+    const application = row.user_id
+      ? await this.appRepo.findOne({ where: { user_id: row.user_id }, order: { created_at: 'DESC' } })
+      : null;
 
     return { vendor: row, offers, application };
   }
@@ -416,7 +420,8 @@ export class AdminService {
     const qb = this.offerRepo
       .createQueryBuilder('o')
       .innerJoin(Vendor, 'v', 'v.id = o.vendor_id')
-      .innerJoin(User, 'u', 'u.id = v.user_id');
+      // LEFT: offers found online for unclaimed listings have no owner.
+      .leftJoin(User, 'u', 'u.id = v.user_id');
     if (status === 'active') qb.andWhere('o.is_active = true');
     else if (status === 'inactive') qb.andWhere('o.is_active = false');
     else if (status === 'expired') qb.andWhere('o.valid_until < NOW()');

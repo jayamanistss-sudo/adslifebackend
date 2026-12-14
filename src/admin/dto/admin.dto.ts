@@ -68,6 +68,10 @@ export class AdminVendorQueryDto {
   @IsOptional() @IsString()
   dateTo?: string;
 
+  @ApiPropertyOptional({ enum: ['claimed', 'unclaimed', ''], description: 'claimed = has an owner account; unclaimed = listing AdsLife created, no owner yet' })
+  @IsOptional() @IsIn(['claimed', 'unclaimed', ''])
+  ownership?: string;
+
   @ApiPropertyOptional()
   @IsOptional() @Type(() => Number) @IsInt() @Min(1)
   limit?: number;
