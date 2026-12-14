@@ -44,6 +44,9 @@ jobs:
           host: ${{ secrets.DEPLOY_SERVER_IP }}
           username: ${{ secrets.DEPLOY_SERVER_USER }}
           key: ${{ secrets.DEPLOY_SSH_KEY }}
+          # npm install + build + up to 5 min of health polling can pass the
+          # action's 10 min default.
+          command_timeout: 20m
           script: |
             set -e
             cd ${{ steps.cfg.outputs.path }}
@@ -52,10 +55,19 @@ jobs:
             npm run build
             pm2 restart ${{ steps.cfg.outputs.pm2 }} || pm2 start dist/main.js --name ${{ steps.cfg.outputs.pm2 }}
             pm2 save
-            sleep 4
-            curl -sf -o /dev/null http://127.0.0.1:${{ steps.cfg.outputs.port }}/api/categories \
-              && echo "Health check passed on port ${{ steps.cfg.outputs.port }}" \
-              || (echo "Health check FAILED on port ${{ steps.cfg.outputs.port }}" && exit 1)
+            # The app takes 20 s to ~2.5 min to boot on this VPS (longer when
+            # dev and prod restart together), so a single check after a few
+            # seconds reported healthy deploys as failed. Poll for up to 5 min.
+            for i in $(seq 1 60); do
+              if curl -sf -o /dev/null --max-time 5 http://127.0.0.1:${{ steps.cfg.outputs.port }}/api/categories; then
+                echo "Health check passed on port ${{ steps.cfg.outputs.port }} after ~$((i * 5))s"
+                exit 0
+              fi
+              sleep 5
+            done
+            echo "Health check FAILED on port ${{ steps.cfg.outputs.port }}: no answer after 5 minutes"
+            pm2 logs ${{ steps.cfg.outputs.pm2 }} --nostream --lines 40 || true
+            exit 1
 
       - name: Done
         run: echo "Backend deployed to ${{ steps.cfg.outputs.env }} from branch ${{ github.ref_name }}"
