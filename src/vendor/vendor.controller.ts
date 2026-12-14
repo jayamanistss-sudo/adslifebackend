@@ -14,7 +14,6 @@ import { Public } from '../common/decorators/public.decorator';
 import { UpdateVendorProfileDto } from './dto/vendor.dto';
 import { Offer } from '../entities/offer.entity';
 import { OfferReview } from '../entities/offer-review.entity';
-import { RedemptionCode } from '../entities/redemption-code.entity';
 import { PlanFeaturesService } from '../plan-features/plan-features.service';
 import { PushService } from '../services/push.service';
 
@@ -27,7 +26,6 @@ export class VendorController {
     private readonly vendorService: VendorService,
     @InjectRepository(Offer) private readonly offerRepo: Repository<Offer>,
     @InjectRepository(OfferReview) private readonly reviewRepo: Repository<OfferReview>,
-    @InjectRepository(RedemptionCode) private readonly redemptionRepo: Repository<RedemptionCode>,
     private readonly planFeatures: PlanFeaturesService,
     private readonly push: PushService,
   ) {}
@@ -226,46 +224,7 @@ export class VendorController {
   async verifyRedemption(@CurrentUser() user: any, @Body('code') code: string) {
     const vendorId = await this.vendorService.getMyVendorId(user.user_id);
     if (!vendorId) return { success: false, error: 'Vendor not found' };
-    const clean = (code ?? '').trim().toUpperCase();
-    if (!clean) return { success: false, error: 'Enter a code' };
-
-    const row = await this.redemptionRepo
-      .createQueryBuilder('rc')
-      .innerJoin('offers', 'o', 'o.id = rc.offer_id')
-      .innerJoin('users', 'u', 'u.id = rc.user_id')
-      .select(['rc.id AS id', 'rc.status AS status', 'rc.user_id AS user_id',
-               'rc.offer_id AS offer_id', 'rc.expires_at AS expires_at', 'o.vendor_id AS owner_vendor_id',
-               'o.title AS offer_title', 'u.name AS user_name'])
-      .where('rc.code = :clean', { clean })
-      .getRawOne();
-    if (!row) return { success: false, error: 'Invalid code — no such code exists' };
-    if (Number(row.owner_vendor_id) !== Number(vendorId)) {
-      return { success: false, error: "This code belongs to another shop's offer — it can only be verified by that shop" };
-    }
-    if (row.status === 'verified') {
-      return { success: false, error: 'Code already used' };
-    }
-    // Previously no expiry existed at all — a code generated once was valid
-    // forever.
-    if (row.expires_at && new Date(row.expires_at) < new Date()) {
-      return { success: false, error: 'This code has expired — ask the customer to generate a new one' };
-    }
-
-    await this.redemptionRepo.update(row.id, {
-      status: 'verified', verified_at: new Date(), verified_by: user.user_id,
-    });
-    // Count as a verified redemption for analytics (unique per user handled
-    // by the interaction pipeline semantics; verified codes are one-shot).
-    await this.redemptionRepo.manager.query(
-      `INSERT INTO user_interactions (user_id, offer_id, action, category)
-       SELECT $1, $2, 'redeem', o.category FROM offers o WHERE o.id = $2`,
-      [row.user_id, row.offer_id],
-    );
-    await this.offerRepo.increment({ id: row.offer_id }, 'current_redemptions', 1);
-    return {
-      success: true,
-      data: { offer_title: row.offer_title, customer: row.user_name, verified: true },
-    };
+    return this.vendorService.verifyRedemption(vendorId, user.user_id, code);
   }
 
   @Roles('vendor', 'admin')

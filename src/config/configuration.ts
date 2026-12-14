@@ -60,6 +60,20 @@ export default () => ({
     webhookUrl: process.env.MONITORING_WEBHOOK_URL || '',
   },
 
+  // Telegram assistant for shop owners. Only the bot token is required:
+  // the webhook URL defaults to APP_URL + /api/telegram/webhook and the
+  // webhook secret is derived from the token. Without a token the feature
+  // stays off (the dashboard card hides itself).
+  telegram: {
+    botToken: process.env.TELEGRAM_BOT_TOKEN || '',
+    webhookUrl: process.env.TELEGRAM_WEBHOOK_URL || '',
+    // Overridable only so tests can point the bot at a fake Telegram API.
+    apiBase: process.env.TELEGRAM_API_BASE || 'https://api.telegram.org',
+    // Website the bot's buttons link to; defaults to FRONTEND_URL. Set it on
+    // dev, whose FRONTEND_URL points at the live site.
+    webUrl: process.env.TELEGRAM_WEB_URL || '',
+  },
+
   upload: {
     dir:     process.env.UPLOAD_DIR || '/var/www/uploads/adslife',
     baseUrl: process.env.UPLOAD_BASE_URL || 'https://fileupload.adslife.in/uploads',

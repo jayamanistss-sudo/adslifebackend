@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
 import * as fs from 'node:fs';
@@ -11,6 +11,7 @@ import { Notification } from '../entities/notification.entity';
 import { NotificationOutbox, NotificationOutboxStatus } from '../entities/notification-outbox.entity';
 import { NotificationSettingsService } from '../notification-settings/notification-settings.service';
 import { NotificationsGateway } from '../gateway/notifications.gateway';
+import { TelegramNotifierService } from '../telegram/telegram-notifier.service';
 
 interface PushResult {
   sent: number;
@@ -30,6 +31,7 @@ export class PushService {
     @InjectRepository(NotificationOutbox) private readonly outboxRepo: Repository<NotificationOutbox>,
     private readonly settings: NotificationSettingsService,
     private readonly gateway: NotificationsGateway,
+    @Optional() private readonly telegram?: TelegramNotifierService,
   ) {}
 
   private getServiceAccount(): any {
@@ -115,6 +117,13 @@ export class PushService {
       this.gateway.sendToUsers(ids, 'notification', {
         type, title, body, ...data, created_at: new Date().toISOString(),
       });
+    }
+
+    // Shop owners who connected Telegram also get their shop alerts there
+    // (the notifier ignores customer-facing types). Never blocks the send.
+    if ((inAppOn || pushOn) && this.telegram) {
+      this.telegram.forwardNotification(ids, title, body, data)
+        .catch((e) => this.logger.warn(`Telegram forward failed: ${e?.message ?? e}`));
     }
 
     if (!pushOn) return 0;

@@ -1,4 +1,4 @@
-import { Injectable, Logger, NotFoundException, BadRequestException, ForbiddenException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException, BadRequestException, ForbiddenException, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { Cron, CronExpression } from '@nestjs/schedule';
@@ -11,6 +11,8 @@ import { Vendor } from '../entities/vendor.entity';
 import { MonitoringService } from '../monitoring/monitoring.service';
 import { isPrimaryInstance } from '../common/utils/cron-guard';
 import { CreateGroupDealDto } from './dto/create-group-deal.dto';
+import { TelegramNotifierService } from '../telegram/telegram-notifier.service';
+import { esc } from '../telegram/telegram-api.service';
 
 @Injectable()
 export class GroupDealsService {
@@ -24,6 +26,7 @@ export class GroupDealsService {
     @InjectRepository(Vendor) private readonly vendorRepo: Repository<Vendor>,
     @InjectDataSource() private readonly dataSource: DataSource,
     private readonly monitoring: MonitoringService,
+    @Optional() private readonly telegram?: TelegramNotifierService,
   ) {}
 
   async create(userId: number, userRole: string, dto: CreateGroupDealDto) {
@@ -253,6 +256,8 @@ export class GroupDealsService {
     });
 
     const fulfilled = currentMembers >= deal.min_members;
+    this.notifyOwnerOfJoin(deal.offer_id, currentMembers, deal.min_members)
+      .catch((e) => this.logger.warn(`Group deal join alert failed: ${e?.message ?? e}`));
     return {
       joined: true,
       current_members: currentMembers,
@@ -263,6 +268,17 @@ export class GroupDealsService {
       deal_activated: fulfilled,
       remaining: Math.max(0, deal.min_members - currentMembers),
     };
+  }
+
+  /** Tells the shop owner on Telegram (if connected) that someone joined. */
+  private async notifyOwnerOfJoin(offerId: number, members: number, minMembers: number) {
+    if (!this.telegram) return;
+    const offer = await this.offerRepo.findOne({ where: { id: offerId }, select: ['id', 'title', 'vendor_id'] });
+    if (!offer) return;
+    const html = members >= minMembers
+      ? `🎉 <b>Group deal complete!</b>\n${esc(offer.title)} — ${members} people joined. Get ready for them.`
+      : `👥 <b>Someone joined your group deal</b>\n${esc(offer.title)} — ${members} of ${minMembers} joined.`;
+    await this.telegram.notifyVendor(offer.vendor_id, html);
   }
 
   async status(dealId: number) {

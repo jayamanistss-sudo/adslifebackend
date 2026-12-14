@@ -11,6 +11,7 @@ import { Offer } from '../entities/offer.entity';
 import { OfferReview } from '../entities/offer-review.entity';
 import { UserInteraction } from '../entities/user-interaction.entity';
 import { SubscriptionPlan } from '../entities/subscription-plan.entity';
+import { RedemptionCode } from '../entities/redemption-code.entity';
 import { PlanFeaturesService } from '../plan-features/plan-features.service';
 import { PushService } from '../services/push.service';
 
@@ -295,6 +296,63 @@ export class VendorService {
   async getMyVendorId(userId: number): Promise<number | null> {
     const v = await this.vendorRepo.findOne({ where: { user_id: userId }, select: ['id'] });
     return v?.id ?? null;
+  }
+
+  /**
+   * Checks a customer's in-store code for this shop and marks it used.
+   * Shared by the web dashboard and the Telegram assistant.
+   */
+  async verifyRedemption(
+    vendorId: number, verifiedByUserId: number, code: string,
+  ): Promise<{ success: true; data: { offer_title: string; customer: string; verified: true } } | { success: false; error: string }> {
+    const clean = (code ?? '').trim().toUpperCase();
+    if (!clean) return { success: false, error: 'Enter a code' };
+
+    const redemptionRepo = this.dataSource.getRepository(RedemptionCode);
+    const row = await redemptionRepo
+      .createQueryBuilder('rc')
+      .innerJoin('offers', 'o', 'o.id = rc.offer_id')
+      .innerJoin('users', 'u', 'u.id = rc.user_id')
+      .select(['rc.id AS id', 'rc.status AS status', 'rc.user_id AS user_id',
+               'rc.offer_id AS offer_id', 'rc.expires_at AS expires_at', 'o.vendor_id AS owner_vendor_id',
+               'o.title AS offer_title', 'u.name AS user_name'])
+      .where('rc.code = :clean', { clean })
+      .getRawOne();
+    if (!row) return { success: false, error: 'Invalid code — no such code exists' };
+    if (Number(row.owner_vendor_id) !== Number(vendorId)) {
+      return { success: false, error: "This code belongs to another shop's offer — it can only be verified by that shop" };
+    }
+    if (row.status === 'verified') {
+      return { success: false, error: 'Code already used' };
+    }
+    // Previously no expiry existed at all — a code generated once was valid
+    // forever.
+    if (row.expires_at && new Date(row.expires_at) < new Date()) {
+      return { success: false, error: 'This code has expired — ask the customer to generate a new one' };
+    }
+
+    // Conditional update: two people checking the same code at once (web +
+    // Telegram) must not both count it.
+    const upd = await redemptionRepo
+      .createQueryBuilder()
+      .update(RedemptionCode)
+      .set({ status: 'verified', verified_at: new Date(), verified_by: verifiedByUserId })
+      .where('id = :id AND status <> :verified', { id: row.id, verified: 'verified' })
+      .execute();
+    if (!upd.affected) return { success: false, error: 'Code already used' };
+
+    // Count as a verified redemption for analytics (unique per user handled
+    // by the interaction pipeline semantics; verified codes are one-shot).
+    await this.dataSource.query(
+      `INSERT INTO user_interactions (user_id, offer_id, action, category)
+       SELECT $1, $2, 'redeem', o.category FROM offers o WHERE o.id = $2`,
+      [row.user_id, row.offer_id],
+    );
+    await this.offerRepo.increment({ id: row.offer_id }, 'current_redemptions', 1);
+    return {
+      success: true,
+      data: { offer_title: row.offer_title, customer: row.user_name, verified: true },
+    };
   }
 
   async getMyProfile(userId: number) {

@@ -49,6 +49,9 @@ export { RbacRolePermission } from './rbac-role-permission.entity';
 export { RbacEmployeeRole } from './rbac-employee-role.entity';
 export { OfferCandidate } from './offer-candidate.entity';
 export { BusinessClaim } from './business-claim.entity';
+export { TelegramLink } from './telegram-link.entity';
+export { TelegramLinkToken } from './telegram-link-token.entity';
+export { TelegramOfferDraft } from './telegram-offer-draft.entity';
 
 import { User } from './user.entity';
 import { Vendor } from './vendor.entity';
@@ -102,6 +105,9 @@ import { RbacRolePermission } from './rbac-role-permission.entity';
 import { RbacEmployeeRole } from './rbac-employee-role.entity';
 import { OfferCandidate } from './offer-candidate.entity';
 import { BusinessClaim } from './business-claim.entity';
+import { TelegramLink } from './telegram-link.entity';
+import { TelegramLinkToken } from './telegram-link-token.entity';
+import { TelegramOfferDraft } from './telegram-offer-draft.entity';
 
 export const entities = [
   User,
@@ -156,4 +162,7 @@ export const entities = [
   RbacEmployeeRole,
   OfferCandidate,
   BusinessClaim,
+  TelegramLink,
+  TelegramLinkToken,
+  TelegramOfferDraft,
 ];

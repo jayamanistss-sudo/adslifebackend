@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import axios from 'axios';
 import { CrawledPage, looksLikeOffer } from './crawler';
+import { GEMINI_MODELS } from '../common/utils/gemini';
 
 export interface ExtractedOffer {
   title: string;
@@ -26,16 +27,6 @@ const MAX_OFFERS = 5;
  * keyword heuristic that keeps the clearest promo lines. Either way every
  * result goes to an admin review queue — nothing here publishes directly.
  */
-/**
- * Free-tier models, tried in order. 2.5 Flash "thinks" by default (~10x
- * slower, not needed here), so it gets a zero thinking budget; the -latest
- * alias rejects that setting with a 400, so it's per model.
- */
-const GEMINI_MODELS: { name: string; noThinking?: boolean }[] = [
-  { name: 'gemini-2.5-flash-lite' },
-  { name: 'gemini-flash-lite-latest' },
-  { name: 'gemini-2.5-flash', noThinking: true },
-];
 
 @Injectable()
 export class OfferExtractorService {

@@ -50,6 +50,8 @@ import { PlanFeaturesModule } from './plan-features/plan-features.module';
 import { RbacModule } from './rbac/rbac.module';
 import { SitemapModule } from './sitemap/sitemap.module';
 import { DiscoveryModule } from './discovery/discovery.module';
+import { TelegramCoreModule } from './telegram/telegram-core.module';
+import { TelegramModule } from './telegram/telegram.module';
 
 @Module({
   imports: [
@@ -66,6 +68,7 @@ import { DiscoveryModule } from './discovery/discovery.module';
     RbacModule,
     SitemapModule,
     DiscoveryModule,
+    TelegramCoreModule,
 
     AuthModule,
     OffersModule,
@@ -95,6 +98,7 @@ import { DiscoveryModule } from './discovery/discovery.module';
     ReferralModule,
     InviteModule,
     GatewayModule,
+    TelegramModule,
   ],
   providers: [
     { provide: APP_FILTER, useClass: HttpExceptionFilter },
